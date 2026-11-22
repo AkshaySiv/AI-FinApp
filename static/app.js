@@ -814,6 +814,7 @@ const FORMS = {
       ["growth_pct", "Yearly change %", "number", { show: APP, step: "0.1", def: 5, hint: "+5 for property · −15 for a car" }],
       // common
       ["avg_price", "Average buy price per unit", "number", { show: [...M, ...NAV], step: "any", hint: "Price you paid per coin / gram / unit. Fills Amount invested for you." }],
+      ["price_per", "Buy price is for", "select", { show: M, opts: [["1", "1 gram"], ["8", "8 grams (1 pavan / sovereign)"], ["10", "10 grams (1 tola)"]], def: "1", hint: "Jewellers often quote per 8 g or 10 g. Quantity above stays in grams." }],
       ["invested", "Amount invested (optional)", "number", { hint: "Total you paid, in the currency chosen here. Used to show profit or loss." }],
       ["institution", "Bank / institution", "text"],
       ["goal_id", "Earmarked for goal", "select", { opts: goalOpts() }],
@@ -931,6 +932,7 @@ function wireForm(coll, item) {
       // gold-only boxes: karat applies to XAU, premium to XAU / XAG
       form.elements.purity.closest(".field").style.display = metal === "XAU" ? "" : "none";
       form.elements.premium_pct.closest(".field").style.display = ["XAU", "XAG"].includes(metal) ? "" : "none";
+      form.elements.price_per.closest(".field").style.display = ["XAU", "XAG"].includes(metal) ? "" : "none";
       symEl.placeholder = cls === "crypto" ? "BTC, ETH, SOL …" : cls === "gold" ? "XAU or XAG" : "XAU, XAG, BTC-USD, VOO …";
     }
   };
@@ -943,9 +945,13 @@ function wireForm(coll, item) {
   const avg = form.elements.avg_price, units = form.elements.units, inv = form.elements.invested;
   if (avg && units && inv) {
     if (item && +item.invested > 0 && +item.units > 0) avg.value = +(item.invested / item.units).toFixed(6);
-    const fill = () => { if (+avg.value > 0 && +units.value > 0) inv.value = +(avg.value * units.value).toFixed(2); };
+    const per = form.elements.price_per;
+    // the buy price can be quoted per 8 g / 10 g for metals; hidden selector means per unit
+    const perGrams = () => (per && per.closest(".field").style.display !== "none" ? +per.value || 1 : 1);
+    const fill = () => { if (+avg.value > 0 && +units.value > 0) inv.value = +(avg.value / perGrams() * units.value).toFixed(2); };
     avg.addEventListener("input", fill);
     units.addEventListener("input", fill);
+    per?.addEventListener("change", fill);
   }
   if (method && form.elements.symbol) form.elements.symbol.addEventListener("change", () => { normSym(); toggle(); });
   if (method) {
