@@ -4,11 +4,13 @@ Binds to 127.0.0.1 only. All data is kept in an AES-256-GCM encrypted vault.
 """
 from __future__ import annotations
 
+import base64
 import csv
 import hmac
 import io
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -27,6 +29,7 @@ from . import pricing as P
 from . import brokers as B
 from . import insights as INS
 from . import ai as AI
+from . import statements as ST
 from fastapi.responses import StreamingResponse
 from fastapi.responses import RedirectResponse
 from .vault import Vault, VaultError
@@ -56,18 +59,25 @@ SCHEMAS = {
                "institution": S, "goal_id": S, "notes": S, "as_of": S,
                "method": S, "units": N, "symbol": S, "purity": N, "premium_pct": N,
                "principal": N, "rate": N, "start_date": S, "maturity_date": S, "compounding": I,
+               "payout": S, "tenure_y": I, "tenure_m": I,
                "base_value": N, "base_date": S, "growth_pct": N},
     "holdings": {"market": S, "exchange": S, "symbol": S, "name": S, "qty": N, "avg_cost": N, "price": N,
                  "currency": S, "owner": S, "sector": S, "quote_symbol": S, "goal_id": S, "notes": S},
     "loans": {"name": S, "loan_type": S, "lender": S, "owner": S, "currency": S, "principal": N, "rate": N,
               "tenure_months": I, "start_date": S, "emi_override": N, "outstanding_override": N,
-              "prepaid": N, "notes": S},
+              "prepaid": N, "emi_autopay": I, "notes": S},
     "goals": {"name": S, "owner": S, "currency": S, "target": N, "target_date": S, "current_saved": N,
               "expected_return": N, "priority": S, "notes": S},
+    "transactions": {"date": S, "description": S, "amount": N, "direction": S, "category": S, "currency": S,
+                     "owner": S, "account": S, "notes": S},
+    "bills": {"name": S, "category": S, "amount": N, "currency": S, "owner": S, "due_date": S, "repeat": S,
+              "remind_days": I, "autopay": I, "notes": S},
 }
 
 
 def clean(coll: str, payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "Expected a JSON object")
     out = {}
     for k, t in SCHEMAS[coll].items():
         if k not in payload:
@@ -90,18 +100,34 @@ def clean(coll: str, payload: dict) -> dict:
                 raise HTTPException(400, f"{k} must be a whole number")
     if "currency" in out and out["currency"] and out["currency"] not in F.CURRENCIES:
         raise HTTPException(400, "currency must be AED, INR or USD")
+    if coll == "members" and out.get("color") and not re.fullmatch(r"#[0-9a-fA-F]{6}", out["color"]):
+        out["color"] = "#7aa7ff"  # the colour is rendered into a style attribute, so only a plain hex value is kept
     if coll == "holdings" and out.get("symbol"):
         out["symbol"] = out["symbol"].strip().upper()
     if coll == "assets" and out.get("asset_class") == "crypto" and out.get("method") == "market" and out.get("symbol"):
         sym = out["symbol"].strip().upper()
         out["symbol"] = sym if "-" in sym else f"{sym}-USD"  # bare "BTC" on Yahoo is an ETF, not Bitcoin
+    if coll == "assets" and "payout" in out and out["payout"] not in F.PAYOUTS:
+        out["payout"] = ""  # anything unknown means interest stays in the deposit until maturity
+    if coll == "transactions":
+        if "direction" in out and out["direction"] not in ("in", "out"):
+            out["direction"] = "out"
+        if out.get("category") and out["category"] not in ST.CATEGORIES:
+            out["category"] = "other"
+        if out.get("amount") is not None:
+            out["amount"] = abs(out["amount"])
+    if coll == "bills":
+        if "repeat" in out and out["repeat"] not in F.PAYOUTS:
+            out["repeat"] = ""  # one-off
+        if "category" in out and out["category"] not in F.BILL_CATEGORIES:
+            out["category"] = "other"
     if coll == "holdings" and "price" in out and not out["price"]:
         out.pop("price")  # an empty price box must never wipe a fetched price
     return out
 
 
 def new_data(member_names: list[str]) -> dict:
-    palette = ["#3987e5", "#d95926", "#199e70", "#c98500"]
+    palette = ["#7aa7ff", "#a78bfa", "#5b9dff", "#f5b94a"]
     members = [{"id": uuid.uuid4().hex[:8], "name": n.strip(), "color": palette[i % 4]}
                for i, n in enumerate(member_names) if n and n.strip()]
     if not members:
@@ -300,21 +326,30 @@ async def guard(request: Request, call_next):
     if origin and urllib.parse.urlparse(origin).hostname not in ("127.0.0.1", "localhost"):
         return JSONResponse({"detail": "Forbidden origin"}, 403)
     path = request.url.path
+    size = request.headers.get("content-length") or "0"
+    if not size.isdigit() or int(size) > 25_000_000:
+        return JSONResponse({"detail": "Request too large"}, 413)  # statement uploads are capped at 15 MB before encoding
+    if request.headers.get("transfer-encoding"):
+        return JSONResponse({"detail": "Chunked uploads are not accepted"}, 411)  # would bypass the size cap above
     if path.startswith("/api/") and path not in OPEN_PATHS:
-        tok = request.headers.get("x-session") or request.query_params.get("t") or ""
+        tok = request.headers.get("x-session") or ""  # header only: a token in a URL would linger in browser history
         if not (vault.unlocked and SESSION["token"] and hmac.compare_digest(tok, SESSION["token"])):
             return JSONResponse({"detail": "locked"}, 401)
         if path not in PASSIVE_PATHS:
             SESSION["last"] = time.time()
     resp = await call_next(request)
     resp.headers["Content-Security-Policy"] = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-                                               "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+                                               "img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; form-action 'self'; "
+                                               "frame-ancestors 'none'; base-uri 'none'")
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "no-referrer"
-    if path.startswith("/api/"):
+    resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+    resp.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+    resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+    if path.startswith("/api/") or path == "/":
         resp.headers["Cache-Control"] = "no-store"
-    elif path == "/" or path.startswith("/static/"):
+    elif path.startswith("/static/"):
         resp.headers["Cache-Control"] = "no-cache"  # always revalidate so app updates show up immediately
     return resp
 
@@ -344,7 +379,7 @@ def _new_session() -> str:
 # ---------------------------------------------------------------- auth
 @app.get("/api/status")
 def status():
-    return {"exists": vault.exists(), "unlocked": vault.unlocked, "data_dir": str(DATA_DIR)}
+    return {"exists": vault.exists(), "unlocked": vault.unlocked}  # no filesystem paths before sign-in
 
 
 @app.post("/api/setup")
@@ -376,6 +411,8 @@ def unlock(body: dict = Body(...)):
             FAILED["until"] = now + min(2 ** (FAILED["count"] - 2), 300)
         raise HTTPException(401, str(e))
     FAILED["count"] = 0
+    for ln in vault.data.get("loans", []):  # EMI tracking starts now: past EMIs are never reported overdue
+        ln.setdefault("track_from", datetime.now().date().isoformat())
     persist()  # records today's snapshot
     STATE["last_refresh"] = 0.0
     STATE["last_broker_sync"] = 0.0
@@ -447,7 +484,9 @@ def ping():
 @app.get("/api/meta")
 def meta():
     return {"currencies": F.CURRENCIES, "asset_classes": F.ASSET_CLASSES, "markets": F.MARKETS,
-            "loan_types": F.LOAN_TYPES, "valuation_methods": F.VALUATION_METHODS, "default_method": F.DEFAULT_METHOD}
+            "loan_types": F.LOAN_TYPES, "valuation_methods": F.VALUATION_METHODS, "default_method": F.DEFAULT_METHOD,
+            "spend_categories": ST.SPEND_CATEGORIES, "other_categories": ST.OTHER_CATEGORIES,
+            "bill_categories": {k: v[0] for k, v in F.BILL_CATEGORIES.items()}}
 
 
 @app.get("/api/data")
@@ -461,6 +500,9 @@ def get_data():
         out["assets"].append({**a, "calc_value": round(v, 2), "calc_cost": round(c, 2)})
     out["connections"] = [public_conn(c) for c in d.get("connections", [])]
     out["cashflow"] = d.get("cashflow") or {}
+    out["transactions"] = d.get("transactions", [])
+    out["bills"] = d.get("bills", [])
+    out["budget"] = d.get("budget") or {}
     out["rev"] = STATE["rev"]
     return out
 
@@ -495,6 +537,12 @@ def get_insights(currency: str = "", who: str = "family"):
         fnd, ratios = INS.findings(s, stocks, INS.cashflow(d, cur), who == "family")
     return {"currency": cur, "stocks": stocks, "findings": fnd, "ratios": ratios,
             "health": {k: HEALTH[k] for k in ("running", "error", "total", "done")}}
+
+
+@app.get("/api/passive-income")
+def get_passive_income(currency: str = "", who: str = "family", year: int = 0):
+    with vault.lock:
+        return F.passive_income(vault.data, _cur(currency), who, year if 1900 < year < 2200 else None)
 
 
 @app.post("/api/insights/refresh")
@@ -544,10 +592,16 @@ def ai_chat(body: dict = Body(...)):
     model = ai_status()["model"]
     if not model:
         raise HTTPException(503, "No local model available. Install Ollama and pull a model first.")
+    loan, card = body.get("loan") or None, ""
+    if not loan and msgs[-1]["role"] == "user":  # a loan question typed into the chat: the app does the maths
+        loan = INS.parse_loan(msgs[-1]["content"], _cur(body.get("currency")))
     with vault.lock:
-        ctx = INS.build_context(vault.data, _cur(body.get("currency")), body.get("loan") or None)
+        ctx = INS.build_context(vault.data, _cur(body.get("currency")), loan, msgs[-1]["content"])
+        if loan and not body.get("loan"):
+            card = INS.loan_answer(INS.loan_check(vault.data, loan), loan) + "\n\n---\n\n"
 
     def gen():
+        yield card
         try:
             yield from AI.chat_stream(model, [{"role": "system", "content": ctx}] + msgs)
         except Exception as e:
@@ -697,6 +751,182 @@ def fyers_callback(auth_code: str = "", state: str = "", s: str = ""):
     return _back(f"Fyers connected · {r.get('stocks', 0)} stocks, {r.get('funds', 0)} funds synced" if r.get("ok") else r.get("error", "sync failed"), r.get("ok", False))
 
 
+# ---------------------------------------------------------------- budget, statements, bills
+def learn_category(desc: str, cat: str, skip_id: str = "") -> None:
+    """Remember the merchant's category, and move its other uncategorised transactions along with it."""
+    key = ST.merchant_key(desc)
+    if not key:
+        return
+    vault.data.setdefault("merchant_rules", {})[key] = cat
+    for t in vault.data.get("transactions", []):
+        if t["id"] != skip_id and t.get("category") in ("other", "income") and ST.merchant_key(t.get("description", "")) == key:
+            t["category"] = cat
+
+
+@app.put("/api/budget")
+async def put_budget(req: Request):
+    body = await req.json()
+    with vault.lock:
+        vault.data["budget"] = {
+            "currency": body.get("currency") if body.get("currency") in F.CURRENCIES else _cur(),
+            "limits": {k: max(F.num(v), 0.0) for k, v in (body.get("limits") or {}).items()
+                       if k in ST.SPEND_CATEGORIES and F.num(v) > 0}}
+        persist()
+        return vault.data["budget"]
+
+
+@app.post("/api/statements/parse")
+def parse_statement(body: dict = Body(...)):  # plain def: PDF parsing runs in a worker thread
+    try:
+        raw = base64.b64decode(str(body.get("data") or "").split(",")[-1])
+    except ValueError:
+        raise HTTPException(400, "The file didn't upload correctly. Try again.")
+    if not raw:
+        raise HTTPException(400, "The file is empty.")
+    if len(raw) > 15_000_000:
+        raise HTTPException(400, "That file is over 15 MB. Export a shorter date range.")
+    try:
+        res = ST.parse_statement(str(body.get("filename") or ""), raw, str(body.get("password") or ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(400, f"Couldn't read this file: {e}")
+    if not res["rows"]:
+        raise HTTPException(400, "No transactions found. The file needs a date column and an amount column. "
+                                 "If this is a PDF, try the Excel or CSV download from your bank instead.")
+    with vault.lock:
+        rules = vault.data.get("merchant_rules") or {}
+        have = {t.get("fp") for t in vault.data.get("transactions", [])}
+    seen: dict = {}
+    for r in res["rows"]:
+        base = (r["date"], r["amount"], r["direction"], ST.merchant_key(r["description"]) or r["description"].lower()[:30])
+        k = seen[base] = seen.get(base, -1) + 1
+        r["fp"] = ST.fingerprint(r["date"], r["amount"], r["direction"], r["description"], k)
+        r["duplicate"] = r["fp"] in have
+        r["category"] = ST.categorize(r["description"], r["direction"], rules)
+    return res
+
+
+@app.post("/api/transactions/bulk")
+async def add_transactions(req: Request):
+    body = await req.json()
+    base = clean("transactions", {k: body.get(k) for k in ("currency", "owner", "account")})
+    added, skipped = 0, 0
+    with vault.lock:
+        txns = vault.data.setdefault("transactions", [])
+        have = {t.get("fp") for t in txns}
+        for r in (body.get("rows") or [])[:20000]:
+            item = {**base, **clean("transactions", {k: r.get(k) for k in ("date", "description", "amount", "direction", "category")})}
+            if not F.parse_date(item.get("date")) or not item.get("amount"):
+                skipped += 1
+                continue
+            fp = str(r.get("fp") or "") or ST.fingerprint(item["date"], item["amount"], item.get("direction", "out"), item.get("description", ""))
+            if fp in have:
+                skipped += 1
+                continue
+            if r.get("suggested") and item.get("category") != r["suggested"]:
+                learn_category(item.get("description", ""), item["category"])
+            item.update(id=uuid.uuid4().hex[:10], fp=fp, source="import", updated=datetime.now().isoformat(timespec="seconds"))
+            txns.append(item)
+            have.add(fp)
+            added += 1
+        persist()
+    return {"added": added, "skipped": skipped}
+
+
+def _loan(lid: str) -> dict:
+    ln = next((x for x in vault.data.get("loans", []) if x["id"] == lid), None)
+    if not ln:
+        raise HTTPException(404, "not found")
+    return ln
+
+
+@app.post("/api/loans/{lid}/pay")
+def pay_emi(lid: str, body: dict = Body(default={})):
+    """Mark the oldest unpaid EMI as paid."""
+    with vault.lock:
+        ln = _loan(lid)
+        due = F.unpaid_emi(ln)
+        if not due:
+            raise HTTPException(400, "No EMI is waiting to be paid on this loan")
+        paid_on = body.get("date") if F.parse_date(body.get("date")) else datetime.now().date().isoformat()
+        amount = abs(F.num(body.get("amount"), due["emi"]))
+        pay = {"due": due["date"], "date": paid_on, "amount": amount}
+        if body.get("add_txn") and amount > 0:
+            t = {"date": paid_on, "description": f"{ln.get('name', 'Loan')} EMI", "amount": amount, "direction": "out",
+                 "category": "loan", "currency": ln.get("currency"), "owner": ln.get("owner", "joint"), "account": "",
+                 "id": uuid.uuid4().hex[:10], "source": "loan", "loan_id": lid}
+            t["fp"] = ST.fingerprint(t["date"], amount, "out", t["description"])
+            vault.data.setdefault("transactions", []).append(t)
+            pay["txn_id"] = t["id"]
+        ln.setdefault("emi_payments", []).append(pay)
+        ln["emi_payments"] = ln["emi_payments"][-600:]
+        persist()
+        return ln
+
+
+@app.post("/api/loans/{lid}/undo")
+def undo_emi(lid: str):
+    with vault.lock:
+        ln = _loan(lid)
+        if not ln.get("emi_payments"):
+            raise HTTPException(400, "Nothing to undo")
+        pay = ln["emi_payments"].pop()
+        if pay.get("txn_id"):
+            vault.data["transactions"] = [t for t in vault.data.get("transactions", []) if t["id"] != pay["txn_id"]]
+        persist()
+        return ln
+
+
+def _bill(bid: str) -> dict:
+    b = next((x for x in vault.data.get("bills", []) if x["id"] == bid), None)
+    if not b:
+        raise HTTPException(404, "not found")
+    return b
+
+
+@app.post("/api/bills/{bid}/pay")
+def pay_bill(bid: str, body: dict = Body(default={})):
+    """Mark the current due date paid: repeating bills move to their next due date, one-off bills are done."""
+    with vault.lock:
+        b = _bill(bid)
+        paid_on = body.get("date") if F.parse_date(body.get("date")) else datetime.now().date().isoformat()
+        amount = abs(F.num(body.get("amount"), F.num(b.get("amount"))))
+        pay = {"date": paid_on, "amount": amount, "due": b.get("due_date"), "status": b.get("status", "")}
+        if body.get("add_txn") and amount > 0:
+            t = {"date": paid_on, "description": b.get("name", "Bill"), "amount": amount, "direction": "out",
+                 "category": F.BILL_CATEGORIES.get(b.get("category"), ("", "other"))[1],
+                 "currency": b.get("currency"), "owner": b.get("owner", "joint"), "account": "",
+                 "id": uuid.uuid4().hex[:10], "source": "bill", "bill_id": bid}
+            t["fp"] = ST.fingerprint(t["date"], amount, "out", t["description"])
+            vault.data.setdefault("transactions", []).append(t)
+            pay["txn_id"] = t["id"]
+        step = F.PAYOUTS.get(b.get("repeat") or "")
+        due = F.parse_date(b.get("due_date"))
+        if step and due:
+            b["due_date"] = F.add_months(due, step).isoformat()
+        else:
+            b["status"] = "done"
+        b.setdefault("payments", []).append(pay)
+        b["payments"] = b["payments"][-60:]
+        persist()
+        return b
+
+
+@app.post("/api/bills/{bid}/undo")
+def undo_bill(bid: str):
+    with vault.lock:
+        b = _bill(bid)
+        if not b.get("payments"):
+            raise HTTPException(400, "Nothing to undo")
+        pay = b["payments"].pop()
+        b["due_date"], b["status"] = pay.get("due") or b.get("due_date"), pay.get("status", "")
+        if pay.get("txn_id"):
+            vault.data["transactions"] = [t for t in vault.data.get("transactions", []) if t["id"] != pay["txn_id"]]
+        persist()
+        return b
+
+
 # ---------------------------------------------------------------- CRUD
 @app.post("/api/{coll}")
 async def create_item(coll: str, req: Request):
@@ -704,6 +934,14 @@ async def create_item(coll: str, req: Request):
         raise HTTPException(404, "unknown collection")
     item = clean(coll, await req.json())
     item["id"] = uuid.uuid4().hex[:10]
+    if coll == "loans":
+        item["track_from"] = datetime.now().date().isoformat()
+    if coll == "transactions":
+        if not item.get("category"):  # "Auto": guess from the description, using categories the user taught
+            item["category"] = ST.categorize(item.get("description", ""), item.get("direction") or "out",
+                                             vault.data.get("merchant_rules"))
+        item["fp"] = ST.fingerprint(item.get("date") or "", item.get("amount") or 0, item.get("direction") or "out",
+                                    item.get("description") or "")
     item["updated"] = datetime.now().isoformat(timespec="seconds")
     with vault.lock:
         vault.data.setdefault(coll, []).append(item)
@@ -713,11 +951,35 @@ async def create_item(coll: str, req: Request):
     return item
 
 
+@app.put("/api/goals/{gid}/links")
+async def set_goal_links(gid: str, req: Request):
+    """Map any number of assets and holdings to a goal. Items ticked here move to this goal, unticked ones are released."""
+    body = await req.json()
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Expected a JSON object")
+    ids = {c: {str(x) for x in (body.get(c) or []) if isinstance(x, (str, int))} for c in ("assets", "holdings")}
+    if any(not isinstance(body.get(c) or [], list) for c in ("assets", "holdings")):
+        raise HTTPException(400, "assets and holdings must be lists of ids")
+    with vault.lock:
+        if not any(g["id"] == gid for g in vault.data.get("goals", [])):
+            raise HTTPException(404, "goal not found")
+        for coll in ("assets", "holdings"):
+            for it in vault.data.get(coll, []):
+                if it["id"] in ids[coll]:
+                    it["goal_id"] = gid
+                elif it.get("goal_id") == gid:
+                    it["goal_id"] = ""
+        persist()
+    return {"ok": True}
+
+
 @app.put("/api/{coll}/{iid}")
 async def update_item(coll: str, iid: str, req: Request):
     if coll not in SCHEMAS:
         raise HTTPException(404, "unknown collection")
     patch = clean(coll, await req.json())
+    if coll == "transactions" and not patch.get("category", "x"):
+        patch.pop("category")
     with vault.lock:
         for it in vault.data.get(coll, []):
             if it["id"] == iid:
@@ -726,6 +988,10 @@ async def update_item(coll: str, iid: str, req: Request):
                 if changed_src:
                     for k in ("live_price", "live_ccy", "live_prev", "live_name", "price_error"):
                         it.pop(k, None)
+                if coll == "transactions" and patch.get("category") and patch["category"] != it.get("category"):
+                    learn_category(it.get("description", ""), patch["category"], it["id"])
+                if coll == "bills" and patch.get("due_date") and patch["due_date"] != it.get("due_date"):
+                    it["status"] = ""  # a new due date brings a finished one-off bill back
                 it.update(patch)
                 it["updated"] = datetime.now().isoformat(timespec="seconds")
                 persist()
@@ -744,7 +1010,7 @@ def delete_item(coll: str, iid: str):
         if coll == "members":
             if len(d["members"]) <= 1:
                 raise HTTPException(400, "At least one member is required")
-            for c in ("assets", "holdings", "loans", "goals"):  # orphaned items become joint
+            for c in ("assets", "holdings", "loans", "goals", "transactions", "bills"):  # orphaned items become joint
                 for it in d.get(c, []):
                     if it.get("owner") == iid:
                         it["owner"] = "joint"
@@ -828,8 +1094,8 @@ def export_csv(coll: str):
     buf = io.StringIO()
     w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
     w.writeheader()
-    for r in rows:
-        w.writerow(r)
+    for r in rows:  # text starting with = + - @ would run as a formula in Excel / Numbers (e.g. a crafted merchant name)
+        w.writerow({k: "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v for k, v in r.items()})
     return Response(buf.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{coll}.csv"'})
 

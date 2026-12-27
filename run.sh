@@ -18,7 +18,7 @@ if [ ! -x .venv/bin/python ]; then
 fi
 
 # (Re)install dependencies whenever any are missing — also repairs an interrupted first run.
-if ! ./.venv/bin/python -c "import fastapi, uvicorn, cryptography" >/dev/null 2>&1; then
+if ! ./.venv/bin/python -c "import fastapi, uvicorn, cryptography, openpyxl, xlrd, pdfplumber, defusedxml" >/dev/null 2>&1; then
   echo "Installing dependencies (one-time, ~30s)…"
   ./.venv/bin/python -m pip install --upgrade pip
   if ! ./.venv/bin/python -m pip install -r requirements.txt; then

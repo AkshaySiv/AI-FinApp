@@ -120,3 +120,13 @@ backend/vault.py     encryption (AES-256-GCM + scrypt), atomic saves, backups
 backend/finance.py   currency conversion, loan amortisation, goal maths, summaries
 static/              dashboard UI (vanilla JS + bundled Chart.js)
 ```
+
+## Security and privacy
+
+- **Local only:** the server binds to `127.0.0.1`, rejects any other `Host` or `Origin` header (blocks DNS rebinding and cross-site requests), and needs a per-session token sent in a header on every `/api` call.
+- **Encrypted at rest:** one AES-256-GCM vault, key derived with scrypt, never written to disk. Files are `0600` in a `0700` folder. Backups are encrypted copies.
+- **Brute force:** repeated wrong passwords are delayed with growing waits.
+- **Browser hardening:** strict Content-Security-Policy (own scripts, fonts and styles only, no inline scripts, no framing), `no-store` on pages and API responses, no referrer, no camera, microphone or location. The UI font is bundled, so nothing is loaded from a third party.
+- **What leaves your Mac:** only look-ups for prices, fund NAVs and FX rates (ticker symbols, scheme codes, currency codes) and, if you connect them, calls to Zerodha or Fyers. Quantities, values, names, loans and goals are never sent. The AI advisor talks to Ollama on `127.0.0.1` only.
+- **Broker secrets** (API secret, PIN, tokens) live inside the encrypted vault and are never returned by the API.
+- **Not covered:** someone with your unlocked Mac and an open session can see the data. Keep auto-lock on, and use FileVault for the disk.

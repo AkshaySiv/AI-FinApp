@@ -34,6 +34,14 @@ LOAN_TYPES = {
     "gold": "Gold loan", "credit_card": "Credit card", "business": "Business loan", "other": "Other",
 }
 
+BILL_CATEGORIES = {  # label, and the budget category a payment is recorded under
+    "card": ("Credit card bill", "transfer"), "utility": ("Utility / phone / internet", "utilities"),
+    "rent": ("Rent / housing", "rent"), "education": ("School / education fees", "education"),
+    "insurance": ("Insurance premium", "insurance"), "subscription": ("Subscription", "subscriptions"),
+    "tax": ("Tax / government fee", "fees"), "document": ("Document renewal (passport, visa, ID, licence)", "fees"),
+    "household": ("Household help / services", "household"), "other": ("Other", "other"),
+}
+
 DEFAULT_FX = {"USD": 1.0, "AED": 3.6725, "INR": 88.5}  # units per 1 USD
 
 VALUATION_METHODS = {
@@ -49,6 +57,8 @@ DEFAULT_METHOD = {
     "retirement": "accrual", "bonds": "accrual", "crypto": "market", "insurance": "manual", "vehicle": "appreciation",
     "other": "manual",
 }
+PAYOUTS = {"monthly": 1, "quarterly": 3, "half_yearly": 6, "yearly": 12}  # months between interest payouts
+PAYOUT_LABELS = {"": "At maturity", "monthly": "Monthly", "quarterly": "Quarterly", "half_yearly": "Half-yearly", "yearly": "Yearly"}
 
 
 # ---------- basics ----------
@@ -138,6 +148,14 @@ def amortization(loan: dict) -> list[dict]:
     return rows
 
 
+def unpaid_emi(loan: dict) -> dict | None:
+    """The oldest scheduled EMI not yet marked paid. Only EMIs due on or after `track_from` (the day
+    tracking began) count, so a loan's history never shows up as overdue."""
+    track = (loan.get("track_from") or date.today().isoformat())[:10]
+    paid = {p.get("due") for p in loan.get("emi_payments") or []}
+    return next((r for r in amortization(loan) if r["date"] >= track and r["date"] not in paid), None)
+
+
 def loan_status(loan: dict, today: date | None = None) -> dict:
     today = today or date.today()
     sched = amortization(loan)
@@ -217,7 +235,10 @@ def asset_value(a: dict, fx: dict, today: date | None = None) -> tuple[float, fl
         start = parse_date(a.get("start_date")) or today
         mat = parse_date(a.get("maturity_date"))
         t = years_between(start, min(today, mat) if mat else today)
-        v = P * (1 + r * t) if n <= 0 else P * (1 + r / n) ** (n * t)
+        if PAYOUTS.get(a.get("payout") or ""):
+            v = P  # interest is paid out to the bank account, so the deposit itself stays at principal
+        else:
+            v = P * (1 + r * t) if n <= 0 else P * (1 + r / n) ** (n * t)
         return v, (inv if inv is not None else P), ccy
 
     if method == "appreciation":
@@ -228,6 +249,108 @@ def asset_value(a: dict, fx: dict, today: date | None = None) -> tuple[float, fl
         return v, (inv if inv is not None else B), ccy
 
     return manual, (inv if inv is not None else manual), ccy
+
+
+# ---------- interest payouts (passive income) ----------
+def period_years(a: date, b: date) -> float:
+    """Whole months as twelfths plus leftover days, so a full month always pays exactly 1/12 of a year's interest."""
+    m = months_between(a, b)
+    if add_months(a, m) > b:
+        m -= 1
+    return m / 12 + (b - add_months(a, m)).days / 365
+
+
+def interest_schedule(a: dict, until: date) -> list[dict]:
+    """Dated payments of an accrual asset up to `until`, in its own currency: periodic interest, the stub
+    interest for a part period before maturity, and the principal coming back on the maturity date."""
+    P, r = num(a.get("principal")), num(a.get("rate")) / 100
+    start, mat = parse_date(a.get("start_date")), parse_date(a.get("maturity_date"))
+    step = PAYOUTS.get(a.get("payout") or "")
+    if not start or P <= 0 or (mat and mat <= start):
+        return []
+    out = []
+    if step:
+        last, k = start, 1
+        while True:
+            d = add_months(start, k * step)  # always from the start date, so the 31st doesn't drift to the 28th
+            if (mat and d >= mat) or d > until:
+                break
+            out.append({"date": d, "kind": "interest", "amount": P * r * step / 12})
+            last, k = d, k + 1
+        if mat and mat <= until:
+            out.append({"date": mat, "kind": "interest", "amount": P * r * period_years(last, mat)})
+    elif mat and mat <= until:
+        v, _, _ = asset_value(a, {}, mat)
+        out.append({"date": mat, "kind": "interest", "amount": v - P})
+    if mat and mat <= until:
+        out.append({"date": mat, "kind": "principal", "amount": P})
+    return out
+
+
+def passive_income(data: dict, cur: str, who: str = "family", year: int | None = None, today: date | None = None) -> dict:
+    """Interest income from deposits and bonds: the calendar for `year`, per-deposit sources and headline totals."""
+    today = today or date.today()
+    year = year or today.year
+    fx = data.get("fx") or DEFAULT_FX
+    members = data.get("members", [])
+    names = {m["id"]: m["name"] for m in members}
+    until = max(date(year, 12, 31), add_months(today, 12))
+    next_year = add_months(today, 12)
+    events, sources = [], []
+    tot = {"monthly": 0.0, "this_month": 0.0, "next_12m": 0.0, "ytd": 0.0}
+    nxt = None
+    for a in data.get("assets", []):
+        if a.get("method") != "accrual":
+            continue
+        payout = a.get("payout") or ""
+        mat = parse_date(a.get("maturity_date"))
+        if not PAYOUTS.get(payout) and not mat:
+            continue  # EPF / PPF style: grows quietly, never pays anything out
+        owner = a.get("owner", "joint")
+        s = share_for(owner, members, who)
+        if s == 0:
+            continue
+        ccy = a.get("currency") or "USD"
+        C = lambda amt: convert(amt, ccy, cur, fx) * s
+        P, r = num(a.get("principal")), num(a.get("rate")) / 100
+        sched = interest_schedule(a, max(until, mat or until))
+        interest = [e for e in sched if e["kind"] == "interest"]
+        active = not mat or mat > today
+        if PAYOUTS.get(payout) and active and parse_date(a.get("start_date")):
+            tot["monthly"] += C(P * r / 12)
+        for e in interest:
+            d, amt = e["date"], C(e["amount"])
+            if (d.year, d.month) == (today.year, today.month):
+                tot["this_month"] += amt
+            if today < d <= next_year:
+                tot["next_12m"] += amt
+            if d.year == today.year and d <= today:
+                tot["ytd"] += amt
+            if d > today and (nxt is None or d < parse_date(nxt["date"])):
+                nxt = {"date": d.isoformat(), "name": a.get("name"), "amount": e["amount"], "currency": ccy, "amount_conv": amt}
+        for e in sched:
+            if e["date"].year == year:
+                events.append({"date": e["date"].isoformat(), "kind": e["kind"], "amount": round(e["amount"], 2),
+                               "currency": ccy, "amount_conv": C(e["amount"]), "asset_id": a["id"],
+                               "name": a.get("name"), "owner": owner})
+        future = [e for e in interest if e["date"] > today]
+        sources.append({
+            "id": a["id"], "name": a.get("name"), "owner": owner, "owner_name": names.get(owner, "Joint"),
+            "institution": a.get("institution") or "", "asset_class": a.get("asset_class"), "currency": ccy,
+            "principal": P, "rate": num(a.get("rate")), "payout": payout, "payout_label": PAYOUT_LABELS.get(payout, payout),
+            "per_payment": round(P * r * PAYOUTS[payout] / 12, 2) if PAYOUTS.get(payout) else None,
+            "start_date": a.get("start_date"), "maturity_date": a.get("maturity_date"), "active": active,
+            "next_date": future[0]["date"].isoformat() if future else None,
+            "next_amount": round(future[0]["amount"], 2) if future else None,
+            "received": round(sum(e["amount"] for e in interest if e["date"] <= today), 2),
+            "remaining": round(sum(e["amount"] for e in future), 2) if mat else None,
+            "total_interest": round(sum(e["amount"] for e in interest), 2) if mat else None,
+            "payments": len(interest) if mat else None,
+        })
+    events.sort(key=lambda e: (e["date"], e["kind"] != "interest"))
+    sources.sort(key=lambda x: (not x["active"], x["next_date"] or "9999"))
+    return {"currency": cur, "who": who, "year": year, "today": today.isoformat(), "events": events,
+            "sources": sources, "next": nxt, "totals": tot}
 
 
 # ---------- holdings ----------
@@ -263,6 +386,7 @@ def summarize(data: dict, cur: str, who: str = "family") -> dict:
     markets = {k: {"label": v["label"], "value": 0.0, "cost": 0.0, "count": 0, "day_native_currency": v["currency"]}
                for k, v in MARKETS.items()}
     goal_linked: dict[str, float] = {}
+    goal_items: dict[str, list] = {}
 
     def add_asset(kind, item, cls):
         nonlocal total_cost
@@ -281,6 +405,9 @@ def summarize(data: dict, cur: str, who: str = "family") -> dict:
         total_cost += cc
         if item.get("goal_id"):
             goal_linked[item["goal_id"]] = goal_linked.get(item["goal_id"], 0.0) + C(v, ccy)  # full value, goal-level
+            goal_items.setdefault(item["goal_id"], []).append({
+                "kind": kind, "id": item.get("id"), "name": item.get("name") or item.get("symbol") or "Item",
+                "currency": ccy, "value": C(v, ccy), "cost": C(c, ccy)})
         return vv, cc
 
     mf = {"value": 0.0, "cost": 0.0, "count": 0}
@@ -319,9 +446,15 @@ def summarize(data: dict, cur: str, who: str = "family") -> dict:
         row = {**ln, **st, "outstanding_conv": out_c, "emi_conv": emi_c, "owner_name": names.get(owner, "Joint"),
                "type_label": LOAN_TYPES.get(ln.get("loan_type"), "Loan")}
         loans_out.append(row)
-        if st["active"] and st["next_due"]:
+        manual = not int(num(ln.get("emi_autopay")))
+        due = unpaid_emi(ln) if manual else None
+        if due:  # EMIs you tick off yourself: the oldest one not yet marked paid, which can be overdue
+            upcoming.append({"id": ln["id"], "name": ln.get("name"), "date": due["date"], "emi": due["emi"],
+                             "currency": ccy, "emi_conv": C(due["emi"], ccy) * s, "manual": True,
+                             "overdue": due["date"] < date.today().isoformat()})
+        elif not manual and st["active"] and st["next_due"]:
             upcoming.append({"id": ln["id"], "name": ln.get("name"), "date": st["next_due"], "emi": st["emi"],
-                             "currency": ccy, "emi_conv": emi_c})
+                             "currency": ccy, "emi_conv": emi_c, "manual": False, "overdue": False})
     upcoming.sort(key=lambda r: r["date"])
 
     today = date.today()
@@ -336,7 +469,10 @@ def summarize(data: dict, cur: str, who: str = "family") -> dict:
         td = parse_date(g.get("target_date"))
         months = max(months_between(today, td), 0) if td else 0
         req = required_monthly(target, saved_native, months, num(g.get("expected_return"), 8.0))
-        goals_out.append({**g, "saved": round(saved_native, 2), "progress": min(saved_native / target, 1.0) if target else 0,
+        linked = goal_items.get(g["id"], [])
+        lv, lc = sum(i["value"] for i in linked), sum(i["cost"] for i in linked)
+        goals_out.append({**g, "linked": linked, "linked_value": round(lv, 2), "linked_cost": round(lc, 2),
+                          "linked_pnl_pct": ((lv - lc) / lc) if lc else None, "saved": round(saved_native, 2), "progress": min(saved_native / target, 1.0) if target else 0,
                           "months_left": months, "required_monthly": round(req, 2),
                           "target_conv": C(target, gccy), "saved_conv": C(saved_native, gccy),
                           "required_monthly_conv": C(req, gccy), "owner_name": names.get(g.get("owner"), "Joint")})

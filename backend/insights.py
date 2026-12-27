@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import math
+import re
 import statistics
 import time
 from datetime import date
@@ -236,18 +237,30 @@ def loan_check(data: dict, p: dict) -> dict:
     emi = F.emi_amount(amount, rate, n)
     liquid, invest = _class(s, "cash", "fixed_deposit"), t["stocks_value"] + _class(s, "mutual_fund")
     goals_need = sum(g["required_monthly_conv"] for g in s["goals"])
+    # buying something: the part the bank won't lend plus stamp duty / fees comes out of your own cash first
+    price = F.num(p.get("price"))
+    down = max(price - amount, 0.0) if price else 0.0
+    costs = price * F.num(p.get("costs_pct")) / 100 if price else 0.0
+    upfront = down + costs
 
-    def state(emis: float) -> dict:
+    def state(emis: float, cash: float) -> dict:
         outgo = cf["expenses"] + emis
         return {"emis": emis, "foir": emis / cf["income"] if cf["set"] else None,
                 "surplus": cf["income"] - outgo if cf["set"] else None,
-                "cover": liquid / outgo if outgo > 0 else None}
+                "cover": max(cash, 0.0) / outgo if outgo > 0 else None}
 
-    before, after = state(t["monthly_emi"]), state(t["monthly_emi"] + emi)
+    before, after = state(t["monthly_emi"], liquid), state(t["monthly_emi"] + emi, liquid - upfront)
     bad, warn, good = [], [], []
     pc = lambda x: f"{x * 100:.0f}%"
+    if upfront:
+        if upfront > liquid + invest:
+            bad.append(f"You need {upfront:,.0f} {lc} upfront (down payment + costs) but hold only {liquid + invest:,.0f} in cash, deposits, stocks and funds.")
+        elif upfront > liquid:
+            warn.append(f"The {upfront:,.0f} {lc} upfront is more than your {liquid:,.0f} in cash and deposits — you would have to sell about {upfront - liquid:,.0f} of investments.")
+        else:
+            good.append(f"Your cash and deposits ({liquid:,.0f}) cover the {upfront:,.0f} upfront.")
     if not cf["set"]:
-        verdict = "unknown"
+        verdict = "avoid" if bad else "unknown"
         warn.append("Add your monthly income and expenses in Settings → Cash flow to judge affordability.")
     else:
         if after["surplus"] < 0:
@@ -270,8 +283,10 @@ def loan_check(data: dict, p: dict) -> dict:
                 warn.append(f"Your goals need {goals_need:,.0f} {lc} a month but only {after['surplus']:,.0f} would be left.")
             else:
                 good.append("Your goals stay fully funded from the remaining surplus.")
-        if t["assets"] and (t["liabilities"] + amount) / t["assets"] > 0.6:
-            warn.append(f"Debt would rise to {pc((t['liabilities'] + amount) / t['assets'])} of your current assets.")
+        assets_after = t["assets"] + price - upfront  # what you buy becomes an asset; the upfront cash leaves
+        if assets_after > 0 and (t["liabilities"] + amount) / assets_after > 0.6:
+            warn.append(f"Debt would rise to {pc((t['liabilities'] + amount) / assets_after)} of your assets"
+                        + (" (including the new purchase)." if price else "."))
         verdict = "avoid" if bad else "caution" if warn else "ok"
 
     r = rate / 1200
@@ -292,11 +307,221 @@ def loan_check(data: dict, p: dict) -> dict:
             "emi": emi, "total_interest": emi * n - amount, "total_payable": emi * n,
             "before": before, "after": after, "verdict": verdict, "bad": bad, "warn": warn, "good": good,
             "alternative": alt, "liquid": liquid, "investments": invest, "goals_need": goals_need,
-            "max_emi": max_emi, "max_loan": max_loan, "income": cf["income"], "expenses": cf["expenses"]}
+            "max_emi": max_emi, "max_loan": max_loan, "income": cf["income"], "expenses": cf["expenses"],
+            "price": price, "down": down, "costs": costs, "upfront": upfront, "net_worth": t["net_worth"],
+            "emi_rate_up": F.emi_amount(amount, rate + 1, n), "liabilities": t["liabilities"],
+            "prepay": prepay_plan(data, amount, rate, n, emi, lc, after["surplus"],
+                                  max(liquid - upfront - 6 * (cf["expenses"] + t["monthly_emi"] + emi), 0.0) if cf["set"] else 0.0,
+                                  lambda x: _money(x, lc)),
+            "expected_return": exp}
+
+
+# ================================================================ loan questions typed into the chat
+_NUM = r"(\d[\d,]*(?:\.\d+)?)"
+_UNITS = {"lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "lak": 1e5, "laks": 1e5, "l": 1e5,
+          "crore": 1e7, "crores": 1e7, "cr": 1e7, "k": 1e3, "thousand": 1e3, "m": 1e6, "mn": 1e6, "million": 1e6}
+_AMOUNT = re.compile(_NUM + r"\s*(" + "|".join(sorted(_UNITS, key=len, reverse=True)) + r")\b", re.I)
+_BARE = re.compile(r"(?:₹|rs\.?|inr|aed|usd|\$)\s*" + _NUM + r"|" + _NUM + r"\s*(?:₹|rs\b|inr|aed|usd|dirhams?|rupees?|dollars?)", re.I)
+_RATE = re.compile(_NUM + r"\s*(?:%|percent|per cent)", re.I)
+_TENURE = re.compile(_NUM + r"\s*(years?|yrs?|months?|mo)\b", re.I)
+_HOME = re.compile(r"\b(flat|apartment|house|home|villa|property|plot|land)\b", re.I)
+_CAR = re.compile(r"\b(car|vehicle|bike|suv)\b", re.I)
+_BUY = re.compile(r"\b(worth|cost(?:s|ing)?|price[ds]?|buy(?:ing)?|purchas\w*|valued)\b", re.I)
+_LOAN = re.compile(r"\b(loan|borrow\w*|emi|mortgage|finance)\b", re.I)
+TYPICAL_RATE = {"INR": {"Home": 8.5, "Car": 9.5}, "AED": {"Home": 4.5, "Car": 4.0}, "USD": {"Home": 6.5, "Car": 7.0}}
+
+
+def _ltv(purpose: str, price: float, cur: str) -> float:
+    """Share of the price a bank will usually lend (RBI slabs for Indian home loans)."""
+    if purpose == "Home":
+        if cur == "INR":
+            return 0.9 if price <= 30e5 else 0.8 if price <= 75e5 else 0.75
+        return 0.8
+    return 0.85 if purpose == "Car" else 1.0
+
+
+def parse_loan(text: str, cur: str) -> dict | None:
+    """Pull amount / rate / tenure out of a question like 'buy a flat worth 50 lakh at 10% for 20 years'."""
+    if not (_LOAN.search(text) or (_BUY.search(text) and (_HOME.search(text) or _CAR.search(text)))):
+        return None
+    f = lambda x: float(x.replace(",", ""))
+    amount = None
+    if (m := _AMOUNT.search(text)):
+        amount = f(m.group(1)) * _UNITS[m.group(2).lower()]
+    elif (m := _BARE.search(text)):
+        amount = f(m.group(1) or m.group(2))
+    if not amount:
+        return None
+    low = text.lower()
+    ccy = ("INR" if re.search(r"₹|\brs\b|\binr\b|rupee|lakh|lac|\blak|crore|\bcr\b", low) else
+           "AED" if re.search(r"\baed\b|dirham", low) else "USD" if re.search(r"\$|\busd\b|dollar", low) else cur)
+    purpose = "Home" if _HOME.search(text) else "Car" if _CAR.search(text) else "Other"
+    assumed = []
+    rate = f(m.group(1)) if (m := _RATE.search(text)) else None
+    if rate is None:
+        rate = TYPICAL_RATE.get(ccy, {}).get(purpose, 10.0)
+        assumed.append(f"interest rate {rate:g}% (not given — a typical rate)")
+    if (m := _TENURE.search(text)):
+        months = round(f(m.group(1)) * (1 if m.group(2).lower().startswith("mo") else 12))
+    else:
+        months = 240 if purpose == "Home" else 60
+        assumed.append(f"tenure {months // 12} years (not given)")
+    out = {"amount": amount, "rate": rate, "tenure_months": months, "currency": ccy, "purpose": purpose, "assumed": assumed}
+    buying = _BUY.search(text) and not re.search(r"\bloan (?:of|amount)\b|\bborrow\w*\s+" + _NUM, text, re.I)
+    if buying and purpose in ("Home", "Car"):
+        ltv = _ltv(purpose, amount, ccy)
+        out.update(price=amount, amount=round(amount * ltv, 2), ltv=ltv,
+                   costs_pct=(7.0 if ccy == "INR" else 6.0 if ccy == "AED" else 3.0) if purpose == "Home" else 0.0)
+    return out
+
+
+# ================================================================ closing a loan faster
+_PREPAY = re.compile(r"\b(prepay\w*|pre-pay\w*|part[- ]?pay\w*|foreclos\w*|close|clear|pay (?:it )?off|faster|early|sooner|reduce (?:the |my )?(?:emi|tenure|loan)|maturing|matures?)\b", re.I)
+
+
+def simulate(P: float, rate: float, emi: float, extra: float = 0.0, lumps: dict | None = None,
+             yearly_extra_emi: bool = False, keep_tenure: int = 0) -> dict:
+    """Month-by-month payoff. lumps = {month number: amount}. keep_tenure > 0: after a lump, re-compute the EMI
+    for the remaining months (lower EMI, same end date) instead of keeping the EMI (earlier end date)."""
+    r, bal, interest, m, lumps = rate / 1200, P, 0.0, 0, lumps or {}
+    first_emi, emis = emi, []
+    while bal > 0.5 and m < 1200:
+        m += 1
+        i = bal * r
+        interest += i
+        pay = emi + extra + (emi if yearly_extra_emi and m % 12 == 0 else 0.0)
+        bal = bal + i - min(pay, bal + i)
+        if m in lumps and bal > 0:
+            bal = max(bal - lumps[m], 0.0)
+            if keep_tenure and bal > 0 and keep_tenure > m:
+                emi = F.emi_amount(bal, rate, keep_tenure - m)
+                emis.append((m, emi))
+        if emi + extra <= i and m > 1:
+            break  # payment never covers the interest
+    return {"months": m, "interest": interest, "first_emi": first_emi, "emi_changes": emis}
+
+
+def maturing_fds(data: dict, cur: str, horizon_months: int) -> list[dict]:
+    """Fixed deposits that mature within the loan's life, valued at maturity in `cur`."""
+    fx, today, out = data.get("fx") or F.DEFAULT_FX, date.today(), []
+    for a in data.get("assets", []):
+        mat = F.parse_date(a.get("maturity_date"))
+        if a.get("asset_class") != "fixed_deposit" or a.get("method") != "accrual" or not mat or mat <= today:
+            continue
+        month = max(F.months_between(today, mat), 1)
+        if month > horizon_months:
+            continue
+        v, _, ccy = F.asset_value(a, fx, today=mat)
+        out.append({"name": a.get("name") or "FD", "date": mat.isoformat(), "month": month, "amount": F.convert(v, ccy, cur, fx)})
+    return sorted(out, key=lambda x: x["month"])
+
+
+def prepay_plan(data: dict, P: float, rate: float, months: int, emi: float, cur: str, surplus: float | None,
+                spare_cash: float = 0.0, money=None) -> dict:
+    """Ways to close a loan sooner, each compared with simply paying the EMI to the end."""
+    M = money or (lambda x: f"{x:,.0f} {cur}")
+    base = simulate(P, rate, emi)
+    fds = maturing_fds(data, cur, months)
+    lumps: dict = {}
+    for f in fds:
+        lumps[f["month"]] = lumps.get(f["month"], 0.0) + f["amount"]
+    opts = []
+    add = lambda label, sim, note="": opts.append({"label": label, "months": sim["months"], "interest": sim["interest"],
+                                                   "saved": base["interest"] - sim["interest"],
+                                                   "months_saved": base["months"] - sim["months"], "note": note,
+                                                   "emi_changes": sim["emi_changes"]})
+    add("One extra EMI every year", simulate(P, rate, emi, yearly_extra_emi=True))
+    if surplus and surplus > 0:
+        x = round(surplus * 0.5, -2) or surplus * 0.5
+        add(f"Pay {M(x)} extra every month (half your monthly surplus)", simulate(P, rate, emi, extra=x))
+    if spare_cash > 0:
+        add(f"Prepay {M(spare_cash)} now from cash above a 6-month emergency fund", simulate(P, rate, emi, lumps={1: spare_cash}))
+    if lumps:
+        add("Put each FD into the loan when it matures — keep EMI, finish earlier", simulate(P, rate, emi, lumps=lumps))
+        add("Put each FD into the loan when it matures — keep end date, lower EMI", simulate(P, rate, emi, lumps=lumps, keep_tenure=months))
+        both = simulate(P, rate, emi, lumps=lumps, yearly_extra_emi=True)
+        add("FDs at maturity + one extra EMI a year", both)
+    return {"base": base, "options": opts, "fds": fds}
+
+
+def prepay_text(plan: dict, cur: str, rate: float, exp_return: float, money=None) -> list[str]:
+    M = money or (lambda x: f"{x:,.0f} {cur}")
+    yr = lambda m: f"{m} months" if m < 12 else f"{m // 12} y {m % 12} m" if m % 12 else f"{m // 12} years"
+    b = plan["base"]
+    L = [f"Paying only the EMI: {yr(b['months'])}, total interest {M(b['interest'])}."]
+    for f in plan["fds"]:
+        L.append(f"FD maturing: {f['name']} on {f['date']}, about {M(f['amount'])} at maturity.")
+    for o in plan["options"]:
+        t = f"{o['label']}: closes in {yr(o['months'])} ({o['months_saved']} months sooner), saves {M(o['saved'])} interest"
+        if o["emi_changes"]:
+            t += "; EMI drops to " + " → ".join(f"{M(e)} from month {m}" for m, e in o["emi_changes"])
+        L.append(t + ".")
+    if rate > exp_return + 0.5:
+        L.append(f"The loan costs {rate:g}%, more than the {exp_return:g}% expected on investments: prepaying is a guaranteed {rate:g}% return.")
+    elif rate >= exp_return - 0.5:
+        L.append(f"The loan rate ({rate:g}%) is about the same as the {exp_return:g}% expected on investments: prepaying gives the same return with no risk.")
+    else:
+        L.append(f"The loan costs {rate:g}%, less than the {exp_return:g}% expected on investments: prepaying is safer but may earn less than investing.")
+    return L
+
+
+def _money(x: float, ccy: str) -> str:
+    if ccy != "INR":
+        return f"{x:,.0f} {ccy}"
+    s = f"{abs(x):.0f}"
+    head, tail = s[:-3], s[-3:]
+    while len(head) > 2:  # Indian grouping: 12,34,56,789
+        tail, head = head[-2:] + "," + tail, head[:-2]
+    words = f" ({abs(x) / 1e7:.2f} Cr)" if abs(x) >= 1e7 else f" ({abs(x) / 1e5:.2f} L)" if abs(x) >= 1e5 else ""
+    return ("−" if x < 0 else "") + "₹" + (head + "," if head else "") + tail + words
+
+
+def loan_answer(k: dict, q: dict) -> str:
+    """The calculation shown to the user before the AI's commentary — exact, so the model never does the maths."""
+    c, M = k["currency"], lambda x: _money(x, k["currency"])
+    n, rate = k["tenure_months"], k["rate"]
+    r = rate / 1200
+    V = {"ok": "✅ **Looks affordable**", "caution": "⚠️ **Possible, but risky — read the warnings**",
+         "avoid": "❌ **Not advisable as things stand**", "unknown": "❓ **Can't judge yet — your monthly income is missing**"}[k["verdict"]]
+    L = [f"### {V}", ""]
+    if q.get("assumed"):
+        L.append("Assumed: " + "; ".join(q["assumed"]) + ".")
+    if k["price"]:
+        L += [f"**Purchase price:** {M(k['price'])}",
+              f"- Bank loan ({q['ltv'] * 100:.0f}% of price): **{M(k['amount'])}**",
+              f"- Down payment from your own money: {M(k['down'])}",
+              f"- Stamp duty, registration and fees (~{q['costs_pct']:g}%): {M(k['costs'])}",
+              f"- **Cash needed upfront: {M(k['upfront'])}**", ""]
+    L += ["**EMI formula:** EMI = P × r × (1+r)ⁿ ÷ ((1+r)ⁿ − 1)",
+          f"- P = {M(k['amount'])}, r = {rate:g}% ÷ 12 = {r:.6f}, n = {n} months",
+          f"- (1+r)ⁿ = {(1 + r) ** n:.4f}" if r else "- interest-free: EMI = P ÷ n",
+          f"- **EMI = {M(k['emi'])} per month**",
+          f"- Total interest: {M(k['total_interest'])} · Total paid to the bank: {M(k['total_payable'])}", ""]
+    pc = lambda x: "—" if x is None else f"{x * 100:.0f}%"
+    mo = lambda x: "—" if x is None else f"{x:.1f} months"
+    L += ["**Your situation**", f"- Net worth: {M(k['net_worth'])} · existing debt: {M(k['liabilities'])}",
+          f"- Cash & deposits: {M(k['liquid'])} · stocks & funds: {M(k['investments'])}"]
+    if k["income"]:
+        L += [f"- Monthly income {M(k['income'])}, expenses {M(k['expenses'])}",
+              f"- EMIs: {M(k['before']['emis'])} → **{M(k['after']['emis'])}** ({pc(k['before']['foir'])} → **{pc(k['after']['foir'])}** of income)",
+              f"- Money left each month: {M(k['before']['surplus'])} → **{M(k['after']['surplus'])}**"]
+    L.append(f"- Emergency cover: {mo(k['before']['cover'])} → **{mo(k['after']['cover'])}**" + (" (after paying the upfront cash)" if k["upfront"] else ""))
+    if k["max_loan"] is not None:
+        L.append(f"- Largest loan that keeps all EMIs within 40% of income: {M(k['max_loan'])}")
+    L.append("")
+    if k["bad"] or k["warn"]:
+        L += ["**Warnings**"] + [f"- ❌ {x}" for x in k["bad"]] + [f"- ⚠️ {x}" for x in k["warn"]]
+    L.append(f"- ⚠️ If the rate rises by 1% (floating loans do), the EMI becomes {M(k['emi_rate_up'])}.")
+    if k["good"]:
+        L += ["", "**In your favour**"] + [f"- ✅ {x}" for x in k["good"]]
+    L += ["", "**Closing it faster**"] + [f"- {x}" for x in prepay_text(k["prepay"], c, rate, k["expected_return"], M)]
+    if not k["prepay"]["fds"]:
+        L.append("- No FDs maturing during the loan. Add FDs with a maturity date to see how they could cut the loan.")
+    return "\n".join(L)
 
 
 # ================================================================ context for the AI
-def build_context(data: dict, cur: str, loan: dict | None = None) -> str:
+def build_context(data: dict, cur: str, loan: dict | None = None, ask: str = "") -> str:
     s = F.summarize({**data, "snapshots": []}, cur, "family")
     t, cf = s["totals"], cashflow(data, cur)
     stocks = stock_health(data, cur, "family")
@@ -340,6 +565,21 @@ def build_context(data: dict, cur: str, loan: dict | None = None) -> str:
     if not s["goals"]:
         L.append("(none)")
     L += ["", "== AUTOMATED FINDINGS (computed by the app) =="] + [f"- [{f['level']}] {f['title']}. {f['detail']}" for f in fnd]
+    if ask and _PREPAY.search(ask) and s["loans"] and not loan:
+        surplus = ratios.get("surplus") if cf["set"] else None
+        spare = max(ratios.get("liquid", 0) - 6 * (cf["expenses"] + t["monthly_emi"]), 0.0) if cf["set"] else 0.0
+        L += ["", "== WAYS TO CLOSE EXISTING LOANS FASTER (computed by the app — use these numbers, do not recompute) =="]
+        for l in s["loans"]:
+            if not l["active"] or not l["emis_left"]:
+                continue
+            c = l.get("currency")
+            mc = lambda x, c=c: _money(x, c)
+            plan = prepay_plan(data, l["outstanding"], F.num(l.get("rate")), l["emis_left"], l["emi"], c,
+                               F.convert(surplus, cur, c, fx) if surplus else None, F.convert(spare, cur, c, fx), mc)
+            L.append(f"- {l.get('name')} ({c}), outstanding {mc(l['outstanding'])}, EMI {mc(l['emi'])}:")
+            L += [f"  - {x}" for x in prepay_text(plan, c, F.num(l.get("rate")), cf["expected_return"], mc)]
+        L.append("Recommend the best option for this household, explain the trade-off between lower EMI and earlier "
+                 "closure, and keep at least six months of expenses as an emergency fund before any prepayment.")
     if loan:
         k = loan_check(data, loan)
         c = k["currency"]
@@ -351,8 +591,21 @@ def build_context(data: dict, cur: str, loan: dict | None = None) -> str:
               f"Before: {st(k['before'])}.", f"After: {st(k['after'])}.",
               f"Rule-based verdict: {k['verdict']}. Concerns: {' '.join(k['bad'] + k['warn']) or 'none'} Positives: {' '.join(k['good']) or 'none'}",
               f"Own funds available: cash+deposits {n(k['liquid'])}, stocks+mutual funds {n(k['investments'])}. {k['alternative']}"]
+        if k["price"]:
+            L.append(f"Purchase price {n(k['price'])}: bank lends {n(k['amount'])}, down payment {n(k['down'])}, "
+                     f"stamp duty/fees {n(k['costs'])}, cash needed upfront {n(k['upfront'])}.")
         if k["max_loan"] is not None:
-            L.append(f"Largest loan that keeps EMIs within 40% of income at this rate and tenure: {n(k['max_loan'])}.")
+            L.append(f"Largest loan that keeps EMIs within 40% of income at this rate and tenure: {n(k['max_loan'])}"
+                     + (f" — roughly a {n(k['max_loan'] / (k['amount'] / k['price']))} purchase at the same loan-to-value." if k["price"] and k["amount"] else "."))
+        alt = [(y, F.emi_amount(k["amount"], k["rate"], y * 12)) for y in (10, 15, 20, 25, 30) if y * 12 != k["tenure_months"]]
+        L.append("EMI at other tenures: " + "; ".join(f"{y} yrs {n(e)} (total interest {n(e * y * 12 - k['amount'])})" for y, e in alt) + ".")
+        L.append(f"If the rate rises 1%: EMI {n(k['emi_rate_up'])}.")
+        L += ["Ways to close it faster:"] + [f"- {x}" for x in prepay_text(k["prepay"], c, k["rate"], k["expected_return"], lambda x: _money(x, c))]
+        L.append("The user has ALREADY been shown the full calculation (formula, EMI, before/after table, warnings). Do not repeat "
+                 "or recompute those numbers. Give: a one-line verdict (take it / take it with changes / don't), the two or three "
+                 "reasons that decide it, the biggest risk, a concrete safer plan (price ceiling, bigger down payment, "
+                 "tenure, building the emergency fund first), and which way of closing it faster suits them best "
+                 "(lower EMI vs earlier closure, using maturing FDs) — using only the figures above.")
     rules = ("You are the private financial analyst inside Family Wealth, a personal finance app running on the user's own "
              "computer. Answer using ONLY the data below. Rules: quote the actual figures; never invent numbers, prices, "
              "news or company facts — you have no internet access, so say so if asked about news or fundamentals; if data "

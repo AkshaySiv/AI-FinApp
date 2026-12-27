@@ -17,7 +17,8 @@ function md(src) {
     const l = raw.trim();
     let m;
     if (!l) { close(); continue; }
-    if ((m = l.match(/^#{1,4}\s+(.*)/))) { close(); out += `<p class="md-h">${inline(m[1])}</p>`; }
+    if (/^-{3,}$/.test(l)) { close(); out += "<hr>"; }
+    else if ((m = l.match(/^#{1,4}\s+(.*)/))) { close(); out += `<p class="md-h">${inline(m[1])}</p>`; }
     else if ((m = l.match(/^[-*•]\s+(.*)/))) { if (list !== "ul") { close(); out += "<ul>"; list = "ul"; } out += `<li>${inline(m[1])}</li>`; }
     else if ((m = l.match(/^\d+[.)]\s+(.*)/))) { if (list !== "ol") { close(); out += "<ol>"; list = "ol"; } out += `<li>${inline(m[1])}</li>`; }
     else if (l.startsWith("|")) { close(); if (!/^\|[\s:|-]+\|?$/.test(l)) out += `<p class="md-row">${inline(l.replace(/^\||\|$/g, "").split("|").map((x) => x.trim()).join(" · "))}</p>`; }
@@ -45,16 +46,21 @@ VIEWS.insights = {
     const healthNote = h.running ? `Fetching 1-year price history… ${h.done}/${h.total}`
       : h.error ? `⚠ Market history paused: ${esc(h.error)}`
       : S.length ? `Market health for ${scored.length} of ${S.length} holdings` : "";
-    const kp = (label, val, sub) => kpi(label, val, sub);
+    // score card: value, a bar and a verdict chip (good / warn / bad = state of the number, lo/hi = thresholds)
+    const kp = (label, val, sub, f) => {
+      const have = f && f.v != null, st = !have ? "" : f.lowGood ? (f.v < f.lo ? "up" : f.v < f.hi ? "warn" : "down") : (f.v >= f.hi ? "up" : f.v >= f.lo ? "warn" : "down");
+      const word = { up: "Healthy", warn: "Watch", down: f && f.lowGood ? "High" : "Low" }[st] || "No data", col = { up: "var(--good)", warn: "var(--warning)", down: "var(--critical)" }[st] || "var(--surface-3)";
+      return `<section class="card"><div class="stat-label">${label}</div><b class="dbig" style="font-size:24px;display:block;margin:8px 0 12px">${val}</b><div class="bar"><span style="width:${have ? Math.max(3, Math.min(100, f.bar)) : 0}%;background:${col}"></span></div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px"><span class="dchip ${st}">${word}</span><span class="stat-sub" style="margin:0;text-align:right">${sub}</span></div></section>`;
+    };
     root.innerHTML = `
     <div class="toolbar"><span class="muted">Stock health is judged on how the stock itself has performed against its index over the past year, not on what you paid for it. ${healthNote}</span><div class="spacer"></div>
       <button class="btn" id="ins-refresh" ${h.running ? "disabled" : ""}>↻ Re-analyse stocks</button><button class="btn primary" data-nav-go="advisor">✦ Ask the AI advisor</button></div>
-    <div class="grid kpis">
-      ${kp("Emergency cover", r.emergency_months != null ? `${r.emergency_months.toFixed(1)} mo` : "—", r.cashflow_set ? "cash + deposits ÷ monthly outgo" : `<a href="#settings">add income &amp; expenses</a>`)}
-      ${kp("EMIs / income", r.foir != null ? p0(r.foir) : "—", "comfortable under 30%")}
-      ${kp("Savings rate", r.savings_rate != null ? p0(r.savings_rate) : "—", r.surplus != null ? `${fmt(r.surplus, cur, { compact: true })} left each month` : "")}
-      ${kp("Largest holding", r.top_holding ? p0(r.top_holding.weight) : "—", r.top_holding ? `${esc(r.top_holding.symbol)} · share of stocks` : "")}
-      ${kp("Lagging stocks", r.weak ? `${r.weak.count} of ${r.weak.scored}` : "—", r.weak ? `${p0(r.weak.share)} of stocks by value` : "needs market history")}
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px">
+      ${kp("Emergency cover", r.emergency_months != null ? `${r.emergency_months.toFixed(1)} mo` : "—", r.cashflow_set ? "cash ÷ monthly outgo" : `<a href="#settings">add income</a>`, { v: r.emergency_months, lo: 3, hi: 6, bar: (r.emergency_months || 0) / 12 * 100 })}
+      ${kp("EMIs / income", r.foir != null ? p0(r.foir) : "—", "under 30% is comfortable", { v: r.foir, lo: 0.3, hi: 0.4, lowGood: true, bar: (r.foir || 0) * 100 })}
+      ${kp("Savings rate", r.savings_rate != null ? p0(r.savings_rate) : "—", r.surplus != null ? `${fmt(r.surplus, cur, { compact: true })} a month` : "", { v: r.savings_rate, lo: 0.1, hi: 0.2, bar: (r.savings_rate || 0) * 100 })}
+      ${kp("Largest holding", r.top_holding ? p0(r.top_holding.weight) : "—", r.top_holding ? `${esc(r.top_holding.symbol)} of stocks` : "", { v: r.top_holding ? r.top_holding.weight : null, lo: 0.2, hi: 0.35, lowGood: true, bar: r.top_holding ? r.top_holding.weight * 100 : 0 })}
+      ${kp("Lagging stocks", r.weak ? `${r.weak.count} of ${r.weak.scored}` : "—", r.weak ? `${p0(r.weak.share)} by value` : "needs history", { v: r.weak ? r.weak.share : null, lo: 0.2, hi: 0.4, lowGood: true, bar: r.weak ? r.weak.share * 100 : 0 })}
     </div>
     <div class="grid cols-2e" style="margin-top:16px">
       <div class="card"><div class="card-h"><h3>What stands out</h3><span class="sub">${state.who === "family" ? "family" : esc(memberName(state.who))}</span></div>
@@ -87,7 +93,7 @@ VIEWS.insights = {
 };
 
 // ------------------------------------------------------------------ AI advisor
-const PROMPTS = ["How healthy is our overall financial position?", "Which holdings look weakest, and what should I consider doing?", "Where am I too concentrated?", "Are we on track for our goals?"];
+const PROMPTS = ["How healthy is our overall financial position?", "Which holdings look weakest, and what should I consider doing?", "Where am I too concentrated?", "Are we on track for our goals?", "How can I close my loans faster? Should I use my maturing FDs?"];
 
 function chatHtml() {
   if (!state.chat.length) return `<div class="empty" style="padding:30px 10px">Ask anything about your finances. The AI sees your holdings, loans, goals and the app's calculations, and runs entirely on this Mac.</div>`;
@@ -148,7 +154,7 @@ VIEWS.advisor = {
       <div class="card"><div class="card-h"><h3>✦ Ask your portfolio</h3><span class="sub">answers use your real numbers</span><div class="spacer"></div><button class="btn sm ghost" id="chat-clear">Clear</button></div>
         <div id="chat-log" class="chat-log"></div>
         <div class="chips">${PROMPTS.map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
-        <form id="chat-form" class="chat-form"><textarea class="ctl" id="chat-in" rows="2" placeholder="e.g. Should I prepay the home loan or keep investing?"></textarea><button class="btn primary" id="chat-send" type="submit">Send</button></form></div>
+        <form id="chat-form" class="chat-form"><textarea class="ctl" id="chat-in" rows="2" placeholder="e.g. Can I buy a flat worth 50 lakh at 10% for 20 years?"></textarea><button class="btn primary" id="chat-send" type="submit">Send</button></form></div>
       <div class="card"><div class="card-h"><h3>Loan check</h3><span class="sub">should I take this loan?</span></div>
         <form id="loan-form" class="form-grid">
           <div class="field"><label>Loan amount</label><input class="ctl" name="amount" type="number" required value="${L.amount || ""}"></div>
@@ -245,6 +251,9 @@ VIEWS.equity = {
     const day = R.reduce((a, r) => a + r.day, 0), dayBase = R.reduce((a, r) => a + r.dayBase, 0);
     const tv = t.equity_value || 1;
     if (!R.length) return `<div class="card">${emptyState("No stocks or mutual funds yet. Connect a broker or add holdings.", null)}</div>`;
+    const segs = ["All", ...new Set(R.map((r) => r.seg))], sel = segs.includes(state.eqSeg) ? state.eqSeg : "All", V = sel === "All" ? R : R.filter((r) => r.seg === sel);
+    const vv = V.reduce((a, r) => a + r.value, 0), vc = V.reduce((a, r) => a + r.cost, 0), vp = vv - vc;
+    const tile = (t) => `<span class="tile" style="--tc:var(--surface-2);--tf:var(--accent)">${esc(String(t).slice(0, 2).toUpperCase())}</span>`;
     return `<div class="grid kpis">
       ${kpi("Equity value", fmt(t.equity_value), `${R.length} holdings · stocks + mutual funds`, "hero")}
       ${kpi("Invested", fmt(t.equity_cost), "")}
@@ -252,21 +261,23 @@ VIEWS.equity = {
       ${kpi("Today", dayBase ? `<span class="${signCls(day)}">${fmt(day)}</span>` : "—", dayBase ? `<span class="${signCls(day)}">${pct(day / dayBase, 2)}</span> · stocks only` : "stocks only")}
       ${kpi("Share of assets", t.assets ? `${((t.equity_value / t.assets) * 100).toFixed(0)}%` : "—", "of everything you own")}
     </div>
-    <div class="grid cols-2" style="margin-top:16px">
+    <div class="grid" style="margin-top:20px;grid-template-columns:minmax(0,2.1fr) minmax(0,1fr)">
       <div class="card"><div class="card-h"><h3>By segment</h3><span class="sub">${cur}</span></div>
-        <div class="table-wrap"><table><thead><tr><th>Segment</th><th class="num">Holdings</th><th class="num">Invested</th><th class="num">Value</th><th class="num">P&amp;L</th><th class="num">Return</th><th class="num">Weight</th></tr></thead><tbody>
+        <div class="table-wrap"><table class="tight"><thead><tr><th>Segment</th><th class="num">Holdings</th><th class="num">Invested</th><th class="num">Value</th><th class="num">P&amp;L</th><th class="num">Return</th><th class="num">Weight</th></tr></thead><tbody>
         ${E.map((m) => `<tr style="cursor:pointer" data-nav-go="${m.nav}"><td><span class="flag">${m.key}</span> <b>${m.label}</b></td><td class="num">${m.count}</td><td class="num">${fmt(m.cost)}</td><td class="num">${fmt(m.value)}</td><td class="num ${signCls(m.pnl)}">${fmt(m.pnl)}</td><td class="num ${signCls(m.pnl)}">${m.cost ? pct(m.pnl_pct) : "—"}</td><td class="num">${((m.value / tv) * 100).toFixed(1)}%</td></tr>`).join("")}
         </tbody><tfoot><tr><td>Total equity</td><td class="num">${E.reduce((a, m) => a + m.count, 0)}</td><td class="num">${fmt(t.equity_cost)}</td><td class="num">${fmt(t.equity_value)}</td><td class="num ${signCls(t.equity_pnl)}">${fmt(t.equity_pnl)}</td><td class="num ${signCls(t.equity_pnl)}">${pct(t.equity_pnl_pct)}</td><td class="num">100%</td></tr></tfoot></table></div></div>
       <div class="card"><div class="card-h"><h3>Value by segment</h3><span class="sub">${cur}</span></div><div class="chart-box sm"><canvas id="ch-eq" aria-label="Equity value by segment"></canvas></div></div>
     </div>
-    <div class="card" style="margin-top:16px"><div class="card-h"><h3>All equity holdings</h3><span class="sub">largest first · ${state.who === "family" ? "family" : esc(memberName(state.who)) + "'s share"}</span></div>
-      <div class="table-wrap"><table><thead><tr><th>Holding</th><th>Type</th><th>Owner</th><th class="num">Invested</th><th class="num">Value</th><th class="num">P&amp;L</th><th class="num">Return</th><th class="num">Weight</th></tr></thead><tbody>
-      ${R.map((r) => { const p = r.value - r.cost; return `<tr><td><div style="font-weight:600;max-width:340px;overflow:hidden;text-overflow:ellipsis">${esc(r.name)}${r.src ? ` <span class="tag sync">⇆ ${esc(r.src.split(" · ")[0])}</span>` : ""}</div></td><td><span class="tag">${r.seg}</span></td><td>${ownerChip(r.owner)}</td>
-        <td class="num">${fmt(r.cost)}</td><td class="num">${fmt(r.value)}</td><td class="num ${signCls(p)}">${fmt(p)}</td><td class="num ${signCls(p)}">${r.cost ? pct(p / r.cost) : "—"}</td><td class="num">${((r.value / tv) * 100).toFixed(1)}%</td></tr>`; }).join("")}
-      </tbody></table></div></div>`;
+    <div class="dgrid" style="margin-top:20px">
+      <section class="card c12"><div class="card-h"><div class="seg" id="eq-seg">${segs.map((k) => `<button data-k="${esc(k)}" class="${k === sel ? "on" : ""}">${esc(k)}</button>`).join("")}</div><div class="spacer"></div><span class="sub">${V.length} holdings · ${state.who === "family" ? "family" : esc(memberName(state.who)) + "'s share"} · ${fmt(vv)}</span></div>
+        <div class="table-wrap"><table><thead><tr><th>Holding</th><th>Owner</th><th class="num">Invested</th><th class="num">Value</th><th class="num">P&amp;L</th><th class="num">Return</th><th class="num">Weight</th></tr></thead><tbody>
+        ${V.map((r) => { const p = r.value - r.cost; return `<tr><td><div class="who">${tile(r.name)}<div><b>${esc(r.name)}${r.src ? ` <span class="tag sync">⇆ ${esc(r.src.split(" · ")[0])}</span>` : ""}</b><small>${esc(r.sub || r.seg)}</small></div></div></td><td>${ownerChip(r.owner)}</td>
+          <td class="num">${fmt(r.cost)}</td><td class="num">${fmt(r.value)}</td><td class="num ${signCls(p)}">${fmt(p)}</td><td class="num ${signCls(p)}">${r.cost ? pct(p / r.cost) : "—"}</td><td class="num">${((r.value / tv) * 100).toFixed(1)}%</td></tr>`; }).join("")}
+        </tbody><tfoot><tr><td colspan="2">Total</td><td class="num">${fmt(vc)}</td><td class="num">${fmt(vv)}</td><td class="num ${signCls(vp)}">${fmt(vp)}</td><td class="num ${signCls(vp)}">${vc ? pct(vp / vc) : "—"}</td><td class="num">${((vv / tv) * 100).toFixed(1)}%</td></tr></tfoot></table></div></section></div>`;
   },
   after() {
     const E = state.summary.equity;
     hbar("ch-eq", E.map((m) => m.label), E.map((m) => m.value), cssVar("--s1"), (v, c) => fmt(v, state.cur, { compact: c }));
+    $("#eq-seg")?.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { state.eqSeg = b.dataset.k; renderView(); } });
   },
 };

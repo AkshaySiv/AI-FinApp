@@ -1,6 +1,6 @@
 /* Family Wealth — front-end (vanilla JS, no external network calls). */
 "use strict";
-const APP_VERSION = "1.21";
+const APP_VERSION = "1.34";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -105,7 +105,7 @@ function lockUI() {
 
 function authCard(inner) {
   $("#root").innerHTML = `<div class="auth"><div class="auth-card">
-    <div class="brand-mark">FW</div>${inner}
+    <div class="brand-mark">${ic("logo")}</div>${inner}
     <div class="lock-note">🔒 <span>Data is encrypted on this Mac with AES-256-GCM. The server only listens on 127.0.0.1 — nothing leaves your machine.</span></div>
   </div></div>`;
 }
@@ -194,25 +194,52 @@ function updateRefreshBadge() {
 }
 
 // ------------------------------------------------------------------ shell
+// 24x24 stroke icons (inline SVG, no external assets)
+const ICONS = {
+  dashboard: '<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>',
+  insights: '<path d="m12 3 1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3Z"/><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/>',
+  advisor: '<path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9h8M8 12h5"/>',
+  family: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M17 14c2.5 0 4 1.8 4 4.5"/>',
+  assets: '<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/><path d="m3 17.5 9 5 9-5" opacity=".5"/>',
+  equity: '<path d="M3 17 9 11l4 4 8-9"/><path d="M15 6h6v6"/>',
+  brokers: '<path d="M7 7h13M16 3l4 4-4 4M17 17H4M8 13l-4 4 4 4"/>',
+  cashflow: '<path d="M7 4v14M7 18l-3-3M7 18l3-3M17 20V6M17 6l-3 3M17 6l3 3"/>',
+  budget: '<path d="M12 3v9h9"/><path d="M20.5 15A9 9 0 1 1 9 3.5"/>',
+  bills: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/>',
+  loans: '<rect x="3" y="6" width="18" height="12" rx="3"/><path d="M3 10h18M7 15h3"/>',
+  goals: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+  shield: '<path d="M12 3 4 6v6c0 4.5 3.2 7.8 8 9 4.8-1.2 8-4.5 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  arrow: '<path d="M7 17 17 7M8 7h9v9"/>',
+  logo: '<circle cx="12" cy="12" r="8"/><path d="M12 7a5 5 0 1 0 5 5"/>',
+};
+const ic = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+
 const NAV = [
-  ["Overview", [["dashboard", "◧", "Dashboard"], ["insights", "◈", "Insights"], ["advisor", "✦", "AI Advisor"], ["family", "◎", "Family"]]],
-  ["Wealth", [["assets", "▤", "Assets"], ["equity", "◩", "Equity"], ["brokers", "⇆", "Broker Sync"]]],
-  ["Planning", [["loans", "⇄", "Loans & EMI"], ["goals", "◆", "Goals"]]],
-  ["", [["settings", "⚙", "Settings"]]],
+  ["Overview", [["dashboard", "Dashboard"], ["family", "Family"]]],
+  ["Portfolio", [["assets", "Assets"], ["equity", "Stocks"], ["brokers", "Broker Sync"], ["loans", "Loans & EMI"], ["goals", "Goals"]]],
+  ["Planning", [["cashflow", "Cash flow"], ["budget", "Budget"], ["bills", "Bills"]]],
+  ["Intelligence", [["insights", "Insights"], ["advisor", "AI Advisor"]]],
+  ["", [["settings", "Settings"]]],
 ];
-const TITLES = { dashboard: "Dashboard", family: "Family", assets: "Assets", "stocks-IN": "Indian Stocks", "stocks-US": "US Stocks", "stocks-UAE": "UAE Stocks", loans: "Loans & EMI", goals: "Goals", settings: "Settings", brokers: "Broker Sync", insights: "Insights", advisor: "AI Advisor", equity: "Equity" };
+const TITLES = { dashboard: "Dashboard", family: "Family", assets: "Assets", "stocks-IN": "Indian Stocks", "stocks-US": "US Stocks", "stocks-UAE": "UAE Stocks", loans: "Loans & EMI", goals: "Goals", settings: "Settings", brokers: "Broker Sync", insights: "Insights", advisor: "AI Advisor", equity: "Stocks", cashflow: "Cash flow", budget: "Budget", bills: "Bills" };
 
 function renderShell() {
   $("#root").innerHTML = `<div class="shell">
     <aside class="sidebar">
-      <div class="brand"><div class="brand-mark">FW</div>Family Wealth</div>
-      ${NAV.map(([sec, items]) => `${sec ? `<div class="nav-section">${sec}</div>` : `<div style="height:14px"></div>`}
-        ${items.map(([id, ico, label]) => `<button class="nav-item" data-nav="${id}"><span class="ico">${ico}</span>${label}</button>`).join("")}`).join("")}
-      <div class="sidebar-foot"><span class="dot"></span>Encrypted · local only · v${APP_VERSION}</div>
+      <div class="brand"><div class="brand-mark">${ic("logo")}</div><div>Family Wealth<small>Private vault · v${APP_VERSION}</small></div></div>
+      ${NAV.map(([sec, items]) => `${sec ? `<div class="nav-section">${sec}</div>` : `<div style="height:10px"></div>`}
+        ${items.map(([id, label]) => `<button class="nav-item" data-nav="${id}">${ic(id)}${label}</button>`).join("")}`).join("")}
+      <div class="sidebar-foot"><b>Vault unlocked</b>Encrypted on this Mac. Nothing leaves it except price look-ups.<div class="secure">${ic("shield")} Local only</div></div>
     </aside>
+    <div class="scrim" id="scrim"></div>
     <div class="main">
       <header class="topbar">
-        <h1 id="page-title"></h1><div class="spacer"></div>
+        <button class="btn sm menu-btn" id="menu-btn" aria-label="Open menu">${ic("menu")}</button>
+        <label class="search">${ic("search")}<input id="q" placeholder="Search assets, holdings, loans…" aria-label="Search" autocomplete="off"><kbd>⌘K</kbd></label><div class="spacer"></div>
         <select class="ctl compact" id="who-select" title="Whose finances">
           <option value="family">👪 Family</option>
           ${state.data.members.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}
@@ -221,10 +248,13 @@ function renderShell() {
         <button class="btn sm" id="refresh-btn" title="Update prices now">↻ Prices</button>
         <button class="btn sm ghost" id="theme-btn" title="Toggle light / dark">${state.theme === "dark" ? "☀︎ Light" : "☾ Dark"}</button>
         <button class="btn sm" id="lock-btn" title="Lock now">🔒 Lock</button>
+        <div class="vault-chip"><div class="avatar">${esc((state.data.members[0]?.name || "F")[0].toUpperCase())}</div><div><b>${esc(state.data.members[0]?.name || "Family")}</b><small>Family owner</small></div></div>
       </header>
       <section class="content" id="view"></section>
     </div>
   </div>`;
+  $("#q").addEventListener("input", applySearch);
+  addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("#q")?.focus(); } });
   $("#who-select").value = state.who;
   $("#who-select").addEventListener("change", async (e) => { state.who = e.target.value; localStorage.setItem("fw_who", state.who); await refresh(); });
   $$("#cur-seg button").forEach((b) => b.addEventListener("click", async () => { state.cur = b.dataset.cur; localStorage.setItem("fw_cur", state.cur); await refresh(); }));
@@ -241,7 +271,9 @@ function renderShell() {
     state.refreshing = false; await refresh();
   });
   $("#lock-btn").addEventListener("click", async () => { await api("/api/lock", { method: "POST" }).catch(() => {}); lockUI(); });
-  $$(".nav-item").forEach((b) => b.addEventListener("click", () => { location.hash = b.dataset.nav; }));
+  $$(".nav-item").forEach((b) => b.addEventListener("click", () => { location.hash = b.dataset.nav; document.body.classList.remove("nav-open"); }));
+  $("#menu-btn").addEventListener("click", () => document.body.classList.toggle("nav-open"));
+  $("#scrim").addEventListener("click", () => document.body.classList.remove("nav-open"));
   bindActions($("#view"));
   renderView();
   updateRefreshBadge();
@@ -265,25 +297,44 @@ function brokerBanner() {
     ${need.map((c) => `<button class="btn sm" data-login="${c.id}">Log in ${nm(c)}</button>`).join("")}<button class="btn sm ghost" id="banner-hide">Hide for today</button></div>`;
 }
 
+const SUBTITLES = { family: "Net worth for each member. Joint items are split equally.", assets: "Every item is valued automatically from the method you chose.", equity: "Holdings across India, the US and the UAE.", brokers: "Connect brokers to sync holdings.", loans: "Outstanding balance comes from each loan's amortisation schedule.", goals: "Progress includes savings and any assets linked to the goal.", cashflow: "Income against expenses, month by month.", budget: "Spending against your monthly limits.", bills: "Statements and due dates, so nothing gets missed.", insights: "Rule-based analysis of your numbers. It is not regulated financial advice.", advisor: "Answers from your real numbers. It runs on this Mac and sends nothing to the internet.", settings: "Rates, security and backups." };
+const pageHead = (v) => VIEWS[v]?.ownHead ? "" : `<div class="ph"><div><h1>${esc(TITLES[v])}</h1>${SUBTITLES[v] ? `<p>${esc(SUBTITLES[v])}</p>` : ""}</div></div>`;
+function liftToolbar(view) {  // page actions live in the header, the explanatory text drops to a footnote
+  const tb = view.querySelector(":scope > .toolbar"), ph = view.querySelector(":scope > .ph");
+  if (!tb || !ph) return;
+  const btns = [...tb.querySelectorAll(":scope > button.btn:not([data-budm]), :scope > a.btn")];
+  if (btns.length) { const g = document.createElement("div"); g.className = "ph-actions"; btns.forEach((b) => g.appendChild(b)); ph.appendChild(g); }
+  tb.querySelector(":scope > .spacer")?.remove();
+  if (tb.querySelector("button")) return;  // still has its own controls (e.g. the Budget month switcher): leave it where it is
+  if (tb.textContent.trim()) { tb.classList.add("foot-note"); view.appendChild(tb); } else tb.remove();
+}
+function applySearch() {
+  const q = ($("#q")?.value || "").trim().toLowerCase();
+  $$("#view tbody tr, #view .list-row, #view .alloc-row").forEach((r) => { r.hidden = !!q && !r.textContent.toLowerCase().includes(q); });
+}
+
 function renderView() {
   destroyCharts();
   flashFromHash();
   const smk = state.view.startsWith("stocks-") ? state.meta.markets[state.view.split("-")[1]] : null;
   if (smk) { state.assetFilter = smk.cls; state.view = "assets"; history.replaceState(null, "", "#assets"); }  // stock pages now live inside Assets
   const v = TITLES[state.view] ? state.view : "dashboard";
-  $("#page-title").textContent = TITLES[v];
+  
   $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.nav === v));
   $$("#cur-seg button").forEach((b) => b.classList.toggle("on", b.dataset.cur === state.cur));
   const view = $("#view");
   if (v.startsWith("stocks-")) { view.innerHTML = brokerBanner() + viewStocks(v.split("-")[1]); afterStocks(v.split("-")[1]); }
-  else { view.innerHTML = brokerBanner() + VIEWS[v].render(); VIEWS[v].after?.(); }
+  else { view.innerHTML = brokerBanner() + (v === "dashboard" ? billsBanner() : pageHead(v)) + VIEWS[v].render(); VIEWS[v].after?.(); }
+  liftToolbar(view);
+  applySearch();
+  updateBillsBadge();
   $("#banner-hide")?.addEventListener("click", () => { localStorage.setItem("fw_banner_hide", new Date().toISOString().slice(0, 10)); renderView(); });
 }
 
 // ------------------------------------------------------------------ chart helpers
 function chartDefaults() {
   if (!window.Chart) return;
-  Chart.defaults.font.family = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+  Chart.defaults.font.family = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
   Chart.defaults.font.size = 12;
   Chart.defaults.color = cssVar("--text-muted");
   Chart.defaults.borderColor = cssVar("--grid");
@@ -412,33 +463,24 @@ function goalRow(g) {
 // ---------- Family
 VIEWS.family = {
   render() {
-    const s = state.summary;
-    return `<div class="toolbar"><span class="muted">Joint items are split equally between members. Use the selector at the top to view any one member's finances across every page.</span><div class="spacer"></div><button class="btn primary" data-act="add-member">+ Add member</button></div>
-    <div class="grid cols-3">${s.by_member.map((m) => `<div class="card">
-      <div class="member-tile"><div class="avatar" style="background:${memberColor(m.id)}">${esc(m.name[0] || "?")}</div><div style="flex:1"><div style="font-weight:620;font-size:15px">${esc(m.name)}</div><div class="muted" style="font-size:12px">Net worth</div></div>
-        <button class="icon-btn" data-edit="members:${m.id}" title="Edit">✎</button>${state.data.members.length > 1 ? `<button class="icon-btn" data-del="members:${m.id}" title="Remove">✕</button>` : ""}</div>
-      <div class="stat-value">${fmt(m.net)}</div>
-      <dl class="kv" style="margin-top:14px"><dt>Assets</dt><dd>${fmt(m.assets)}</dd><dt>Liabilities</dt><dd>${fmt(m.liabilities)}</dd></dl>
-      <div style="margin-top:14px"><button class="btn sm" data-who="${m.id}">View ${esc(m.name)}'s dashboard →</button></div>
-    </div>`).join("")}
-    <div class="card"><div class="member-tile"><div class="avatar" style="background:var(--surface-3);color:var(--text-primary)">👪</div><div><div style="font-weight:620;font-size:15px">Family total</div><div class="muted" style="font-size:12px">Everyone combined</div></div></div>
-      <div class="stat-value">${fmt(s.by_member.reduce((a, b) => a + b.net, 0))}</div>
-      <dl class="kv" style="margin-top:14px"><dt>Assets</dt><dd>${fmt(s.by_member.reduce((a, b) => a + b.assets, 0))}</dd><dt>Liabilities</dt><dd>${fmt(s.by_member.reduce((a, b) => a + b.liabilities, 0))}</dd></dl>
-      <div style="margin-top:14px"><button class="btn sm" data-who="family">View family dashboard →</button></div></div>
-    </div>
-    <div class="card" style="margin-top:16px"><div class="card-h"><h3>Ownership by member</h3><span class="sub">${state.cur}</span></div><div class="chart-box sm"><canvas id="ch-members"></canvas></div><div class="legend" style="margin-top:10px"><span><i style="background:${cssVar("--s1")}"></i>Assets</span><span><i style="background:${cssVar("--s2")}"></i>Liabilities</span></div></div>`;
-  },
-  after() {
-    const s = state.summary;
-    mkChart("ch-members", {
-      type: "bar",
-      data: { labels: s.by_member.map((m) => m.name), datasets: [
-        { label: "Assets", data: s.by_member.map((m) => m.assets), backgroundColor: cssVar("--s1"), borderRadius: 4, barThickness: 14 },
-        { label: "Liabilities", data: s.by_member.map((m) => m.liabilities), backgroundColor: cssVar("--s2"), borderRadius: 4, barThickness: 14 }] },
-      options: { indexAxis: "y", maintainAspectRatio: false,
-        scales: { x: { grid: { color: cssVar("--grid") }, border: { display: false }, ticks: { callback: (v) => fmt(v, state.cur, { compact: true }) } }, y: { grid: { display: false }, ticks: { color: cssVar("--text-secondary") } } },
-        plugins: { tooltip: { callbacks: { label: (c) => ` ${c.dataset.label}: ${fmt(c.raw)}` } } } },
-    });
+    const s = state.summary, M = s.by_member, famNet = M.reduce((a, b) => a + b.net, 0) || 1, mx = Math.max(...M.map((m) => Math.max(m.assets, m.liabilities)), 1);
+    const tile = (txt, bg) => `<span class="tile" style="--tc:${bg};--tf:var(--text-primary)">${esc(txt)}</span>`;
+    return `<div class="toolbar"><span class="muted">Joint items are split equally between members. Use the selector at the top to view any one member's finances across every page.</span><div class="spacer"></div><button class="btn primary" data-act="add-member">${ic("plus")} Add member</button></div>
+    <div class="dgrid" style="margin-top:0">${M.map((m) => `<section class="card c4">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div class="who">${tile((m.name[0] || "?").toUpperCase(), memberColor(m.id))}<div><b>${esc(m.name)}</b><small>Personal</small></div></div>
+        <span style="white-space:nowrap"><button class="icon-btn" data-edit="members:${m.id}" title="Edit">✎</button>${state.data.members.length > 1 ? `<button class="icon-btn" data-del="members:${m.id}" title="Remove">✕</button>` : ""}<a class="btn sm ghost" href="#dashboard" data-who="${m.id}" style="color:var(--accent)">Open ${ic("arrow")}</a></span></div>
+      <div class="dbig" style="font-size:34px;margin:18px 0 4px">${fmt(m.net)}</div><div class="stat-sub" style="margin:0">${Math.round((m.net / famNet) * 100)}% of family net worth</div>
+      <div class="bar" style="margin:16px 0 14px"><span style="width:${Math.max(0, Math.min(100, (m.net / famNet) * 100))}%;background:${memberColor(m.id)}"></span></div>
+      <div style="display:flex;justify-content:space-between" class="stat-sub"><span>Assets <b style="color:var(--text-primary)">${fmt(m.assets, state.cur, { compact: true })}</b></span><span>Liabilities <b style="color:var(--text-primary)">${fmt(m.liabilities, state.cur, { compact: true })}</b></span></div></section>`).join("")}
+      <section class="card c4"><div class="who"><span class="tile" style="--tc:var(--surface-2);--tf:var(--accent)">FT</span><div><b>Family total</b><small>Everyone combined</small></div></div>
+        <div class="dbig" style="font-size:34px;margin:18px 0 4px">${fmt(M.reduce((a, b) => a + b.net, 0))}</div><div class="stat-sub" style="margin:0">100% of family net worth</div>
+        <div class="bar" style="margin:16px 0 14px"><span style="width:100%"></span></div>
+        <div style="display:flex;justify-content:space-between" class="stat-sub"><span>Assets <b style="color:var(--text-primary)">${fmt(M.reduce((a, b) => a + b.assets, 0), state.cur, { compact: true })}</b></span><span>Liabilities <b style="color:var(--text-primary)">${fmt(M.reduce((a, b) => a + b.liabilities, 0), state.cur, { compact: true })}</b></span></div>
+        <div style="margin-top:12px"><button class="btn sm" data-who="family">View family dashboard ${ic("arrow")}</button></div></section></div>
+    <section class="card" style="margin-top:20px"><div class="card-h"><h3>Assets and liabilities by member</h3><span class="sub">${state.cur}</span></div><div style="display:flex;flex-direction:column;gap:18px">${M.map((m) => `<div>
+      <div style="display:flex;justify-content:space-between;margin-bottom:6px" class="stat-sub"><span>${esc(m.name)}</span><span>${fmt(m.assets, state.cur, { compact: true })} assets · ${fmt(m.liabilities, state.cur, { compact: true })} liabilities</span></div>
+      <div class="bar" style="height:12px"><span style="width:${(m.assets / mx) * 100}%;background:${memberColor(m.id)}"></span></div>
+      <div class="bar" style="height:6px;margin-top:5px"><span style="width:${(m.liabilities / mx) * 100}%;background:var(--ai)"></span></div></div>`).join("")}</div></section>`;
   },
 };
 
@@ -453,19 +495,19 @@ VIEWS.assets = {
       const v = conv(a.calc_value || 0, a.currency), inv = conv(a.calc_cost ?? a.calc_value ?? 0, a.currency);
       tot += v; totInv += inv;
       const g = v - inv;
-      return `<tr><td><div style="font-weight:560">${esc(a.name)}</div><div class="muted" style="font-size:12px">${a.source ? `<span class="tag sync">⇆ ${esc(a.source_label || "Broker")}</span>` : esc(a.institution || "")}</div></td>
-        <td><span class="tag">${esc(AC[a.asset_class] || a.asset_class)}</span></td><td>${ownerChip(a.owner)}</td>
+      return `<tr><td><div class="who"><span class="tile" style="--tc:var(--surface-2);--tf:var(--accent)">${esc((AC[a.asset_class] || a.name).slice(0, 2).toUpperCase())}</span><div><b>${esc(a.name)}</b><small>${a.source ? `⇆ ${esc(a.source_label || "Broker")}` : esc(a.institution || "")}</small></div></div></td>
+        <td>${esc(AC[a.asset_class] || a.asset_class)}</td><td>${ownerChip(a.owner)}</td>
         <td>${valuationInfo(a)}</td>
-        <td class="num">${fmt(a.calc_value, a.currency)}</td><td class="num">${fmt(v)}</td>
-        <td class="num ${signCls(g)}">${Math.abs(g) > 0.005 ? fmt(g) : "—"}</td>
+        <td class="num">${fmt(v)}${a.currency !== state.cur ? `<div class="muted" style="font-size:11.5px">${fmt(a.calc_value, a.currency)}</div>` : ""}</td>
+        <td class="num ${signCls(g)}">${Math.abs(g) > 0.005 ? pct(inv ? g / inv : 0) : "—"}</td>
         <td class="actions"><button class="icon-btn" data-edit="assets:${a.id}">✎</button><button class="icon-btn" data-del="assets:${a.id}">✕</button></td></tr>`;
     }).join("");
     return `<div class="toolbar">
       <select class="ctl compact" id="asset-filter"><option value="all">All classes</option>${used.map((k) => `<option value="${k}" ${state.assetFilter === k ? "selected" : ""}>${esc(AC[k] || k)}</option>`).join("")}</select>
       <span class="muted">Values update automatically: live prices for gold, silver &amp; crypto, daily NAV for Indian mutual funds, interest accrual for FDs/EPF/PPF, yearly growth for property.</span>
       <div class="spacer"></div><button class="btn primary" data-act="add-asset">+ Add asset</button></div>
-      <div class="card">${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Class</th><th>Owner</th><th>Valuation</th><th class="num">Value (native)</th><th class="num">Value (${state.cur})</th><th class="num">Gain</th><th></th></tr></thead>
-        <tbody>${body}</tbody><tfoot><tr><td colspan="5">Total · ${rows.length} item(s)</td><td class="num">${fmt(tot)}</td><td class="num ${signCls(tot - totInv)}">${fmt(tot - totInv)}</td><td></td></tr></tfoot></table></div>`
+      <div class="card">${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Asset</th><th>Class</th><th>Owner</th><th>Valuation</th><th class="num">Value</th><th class="num">Gain</th><th></th></tr></thead>
+        <tbody>${body}</tbody><tfoot><tr><td colspan="4">Total · ${rows.length} item(s)</td><td class="num">${fmt(tot)}</td><td class="num ${signCls(tot - totInv)}">${totInv ? pct((tot - totInv) / totInv) : "—"}</td><td></td></tr></tfoot></table></div>`
         : emptyState("No assets here yet.", "add-asset", "+ Add asset")}</div>`;
   },
   after() { $("#asset-filter")?.addEventListener("change", (e) => { state.assetFilter = e.target.value; renderView(); }); },
@@ -487,6 +529,7 @@ function valuationInfo(a) {
     const price = a.live_price != null ? ` @ ${a.live_ccy} ${numf(a.live_price, a.live_price < 10 ? 4 : 2)}` : "";
     return `<span class="tag live">● ${lbl}</span> <span class="sec" style="font-size:12.5px">${esc(a.symbol || "")}</span><div class="muted" style="font-size:11.5px">${unitTxt}${price}${a.price_updated ? " · " + ago(a.price_updated) : a.live_price == null && !a.price_error ? " · waiting for first fetch" : ""}</div>${err}`;
   }
+  if (m === "accrual" && PAYOUT_MONTHS[a.payout]) return `<span class="tag ok" data-nav-go="cashflow" style="cursor:pointer" title="See it on the Cash Flow calendar">◔ ${numf(a.rate)}% paid ${a.payout.replace("_", "-")}</span><div class="muted" style="font-size:11.5px">${fmt((a.principal * a.rate * PAYOUT_MONTHS[a.payout]) / 1200, a.currency)} ${PAYOUT_WORD[a.payout]}${a.maturity_date ? " · matures " + fmtDate(a.maturity_date) : ""}</div>`;
   if (m === "accrual") return `<span class="tag">↗ ${numf(a.rate)}% accrual</span><div class="muted" style="font-size:11.5px">since ${fmtDate(a.start_date)}${a.maturity_date ? " · matures " + fmtDate(a.maturity_date) : ""}</div>`;
   if (m === "appreciation") return `<span class="tag">${(a.growth_pct || 0) >= 0 ? "↗" : "↘"} ${numf(a.growth_pct)}%/yr</span><div class="muted" style="font-size:11.5px">from ${fmtDate(a.base_date)}</div>`;
   return `<span class="tag">Manual</span><div class="muted" style="font-size:11.5px">${a.as_of ? "as of " + fmtDate(a.as_of) : "updated " + fmtDate((a.updated || "").slice(0, 10))}</div>`;
@@ -524,7 +567,7 @@ function viewStocks(mk) {
       ${kpi("Invested", fmt(tc, ncur), ncur !== state.cur ? `≈ ${fmt(conv(tc, ncur))}` : "")}
       ${kpi("Unrealised P&amp;L", `<span class="${signCls(pnl)}">${fmt(pnl, ncur)}</span>`, `<span class="${signCls(pnl)}">${tc ? pct(pnl / tc) : "—"}</span>`)}
       ${kpi("Today", dayBase ? `<span class="${signCls(day)}">${fmt(day, ncur)}</span>` : "—", dayBase ? `<span class="${signCls(day)}">${pct(day / dayBase, 2)}</span>` : "refresh prices to see")}
-      ${kpi("Holdings", rows.length, `${[...new Set(rows.map((r) => r.exchange))].filter(Boolean).join(" · ") || M.exchanges.join(" · ")}`)}
+      ${kpi("Holdings", rows.length, esc([...new Set(rows.map((r) => r.exchange))].filter(Boolean).join(" · ") || M.exchanges.join(" · ")))}
     </div>
     <div class="toolbar" style="margin-top:16px"><span class="muted">${mk === "IN" && rows.some((r) => r.source) ? "⇆ Broker-synced stocks use your broker's prices while its session is live, then market data; all prices" : "Prices"} refresh automatically${mk === "IN" && rows.some((r) => r.source) ? "" : " (delayed quotes, Yahoo Finance)"}. ⚠ means a price couldn't be fetched — hover it for the reason.</span><div class="spacer"></div>
       <button class="btn" data-act="refresh-prices" data-market="${mk}">↻ Refresh prices</button><button class="btn primary" data-act="add-holding" data-market="${mk}">+ Add holding</button></div>
@@ -757,9 +800,9 @@ VIEWS.settings = {
         </form></div>
       <div class="card"><div class="card-h"><h3>Backup &amp; export</h3></div>
         <p class="sec" style="margin-top:0">The encrypted backup is safe to store on iCloud Drive or a USB stick — it can only be opened with your master password. Automatic encrypted backups (last 30) are also kept next to the vault.</p>
-        <div class="toolbar"><a class="btn primary" href="/api/export/encrypted?t=${encodeURIComponent(state.token)}">⬇ Encrypted backup (.enc)</a></div>
+        <div class="toolbar"><button class="btn primary" data-download="/api/export/encrypted">⬇ Encrypted backup (.enc)</button></div>
         <p class="sec">CSV exports are <b>not encrypted</b> — handle with care.</p>
-        <div class="toolbar">${["assets", "holdings", "loans", "goals"].map((c) => `<a class="btn sm" href="/api/export/csv/${c}?t=${encodeURIComponent(state.token)}">${c}.csv</a>`).join("")}</div></div>
+        <div class="toolbar">${["assets", "holdings", "loans", "goals", "transactions", "bills"].map((c) => `<button class="btn sm" data-download="/api/export/csv/${c}">${c}.csv</button>`).join("")}</div></div>
       <div class="card"><div class="card-h"><h3>About this vault</h3></div>
         <dl class="kv"><dt>Encryption</dt><dd>AES-256-GCM, scrypt key derivation</dd><dt>Server</dt><dd>127.0.0.1 only</dd><dt>Price sources</dt><dd>Yahoo Finance · AMFI (mfapi.in) · open.er-api.com</dd>
           <dt>Members</dt><dd>${state.data.members.map((m) => esc(m.name)).join(", ")}</dd>
@@ -806,7 +849,11 @@ const FORMS = {
       ["principal", "Principal / balance", "number", { show: ACC, creq: true, hint: "Amount deposited, or EPF/PPF balance as of the start date" }],
       ["rate", "Interest rate (% p.a.)", "number", { show: ACC, creq: true, step: "0.01", hint: "EPF 8.25 · PPF 7.1 · check your FD receipt" }],
       ["start_date", "Start date", "date", { show: ACC, creq: true }],
+      ["tenure_y", "Tenure — years", "number", { show: ACC, step: "1", ph: "e.g. 1", hint: "Fills the maturity date for you" }],
+      ["tenure_m", "Tenure — months", "number", { show: ACC, step: "1", ph: "e.g. 6" }],
       ["maturity_date", "Maturity date (optional)", "date", { show: ACC, hint: "Value stops growing after this" }],
+      ["payout", "Interest is paid", "select", { show: ACC, opts: [["", "At maturity (cumulative, reinvested)"], ["monthly", "Monthly to my account"], ["quarterly", "Quarterly to my account"], ["half_yearly", "Half-yearly to my account"], ["yearly", "Yearly to my account"]], def: "",
+        hint: "Paid-out interest shows on the Cash Flow calendar" }],
       ["compounding", "Compounding", "select", { show: ACC, opts: [["4", "Quarterly (most Indian FDs)"], ["12", "Monthly"], ["2", "Half-yearly"], ["1", "Yearly (EPF/PPF)"], ["0", "Simple interest"]], def: "4" }],
       // appreciation
       ["base_value", "Value on reference date", "number", { show: APP, creq: true, hint: "Purchase price or last valuation" }],
@@ -851,6 +898,8 @@ const FORMS = {
     ["emi_override", "EMI amount (optional)", "number", { hint: "Leave blank to auto-calculate" }],
     ["outstanding_override", "Actual outstanding (optional)", "number", { hint: "From your bank statement — overrides the schedule" }],
     ["prepaid", "Total prepayments made", "number", { hint: "Reduces computed outstanding" }],
+    ["emi_autopay", "EMI paid automatically?", "select", { opts: [["0", "No, I tick each EMI as paid"], ["1", "Yes, autopay / standing instruction"]], def: "0",
+      hint: "Ticked EMIs show as overdue on Bills & Renewals if their date passes unpaid" }],
     ["notes", "Notes", "textarea", { full: true }],
   ],
   goals: () => [
@@ -886,7 +935,7 @@ function fieldHtml([k, label, type, o = {}], item) {
 function openForm(coll, item = null, extra = {}) {
   const mk = item?.market || extra.market;
   const fields = coll === "holdings" ? FORMS.holdings(mk) : FORMS[coll]();
-  const noun = { assets: "asset", holdings: `${state.meta.markets[mk]?.label.replace(/s$/, "") || "holding"}`, loans: "loan", goals: "goal", members: "family member" }[coll];
+  const noun = { assets: "asset", holdings: `${state.meta.markets[mk]?.label.replace(/s$/, "") || "holding"}`, loans: "loan", goals: "goal", members: "family member", transactions: "expense", bills: "bill or renewal" }[coll];
   const syncNote = item?.source ? `<div class="banner" style="margin-bottom:14px">⇆ Synced from ${esc(item.source_label || "broker")}. Quantity, cost and price are overwritten on every sync — goal and notes are kept.</div>` : "";
   openModal(`${item ? "Edit" : "Add"} ${noun}`, syncNote + `<form id="item-form" class="form-grid" data-market="${esc(mk || "")}">${fields.map((f) => fieldHtml(f, item)).join("")}</form>`, async () => {
     const form = $("#item-form");
@@ -894,6 +943,7 @@ function openForm(coll, item = null, extra = {}) {
     const missing = $$(".field[data-creq]", form).filter((f) => f.style.display !== "none" && !$("[name]", f)?.value?.trim());
     if (missing.length) { toast(`Please fill: ${missing.map((f) => $("label", f).textContent).join(", ")}`, "error"); return false; }
     const body = Object.fromEntries(new FormData(form));
+    const links = coll === "goals" ? pickedGoalLinks() : null;
     if (coll === "holdings") body.market = mk;
     if (coll === "assets") {
       form._normSym?.();
@@ -903,9 +953,11 @@ function openForm(coll, item = null, extra = {}) {
       $$(".field[data-show]", form).forEach((f) => { if (f.style.display === "none") { const el = $("[name]", f); if (el && el.name !== "nav_symbol" && !(el.name === "symbol" && body.method === "nav")) delete body[el.name]; } });
     }
     try {
-      if (item) await api(`/api/${coll}/${item.id}`, { method: "PUT", body });
-      else await api(`/api/${coll}`, { method: "POST", body });
+      let saved;
+      if (item) saved = await api(`/api/${coll}/${item.id}`, { method: "PUT", body });
+      else saved = await api(`/api/${coll}`, { method: "POST", body });
       toast(item ? "Saved" : "Added");
+      if (coll === "goals") await api(`/api/goals/${saved.id}/links`, { method: "PUT", body: links });
       if (coll === "members") { await loadAll(); renderShell(); } else await refresh();
       if ((coll === "assets" && ["market", "nav"].includes(body.method)) || coll === "holdings") {
         toast("Fetching live price…");
@@ -915,6 +967,13 @@ function openForm(coll, item = null, extra = {}) {
     } catch (e) { toast(e.message, "error"); return false; }
   });
   wireForm(coll, item);
+  if (coll === "goals") {  // which assets count toward the goal, chosen right in the form
+    const f = $("#item-form"), b = document.createElement("div");
+    b.className = "field full"; b.innerHTML = `<label>Linked assets</label>${goalLinkPicker(item?.id)}<div class="hint">Tick EPF, funds, deposits or any holding: the goal then tracks their value and performance.</div>`;
+    const notes = f.elements.notes?.closest(".field");
+    f.insertBefore(b, notes || null);
+    wireGoalPicker();
+  }
 }
 
 function wireForm(coll, item) {
@@ -935,6 +994,9 @@ function wireForm(coll, item) {
       form.elements.price_per.closest(".field").style.display = ["XAU", "XAG"].includes(metal) ? "" : "none";
       symEl.placeholder = cls === "crypto" ? "BTC, ETH, SOL …" : cls === "gold" ? "XAU or XAG" : "XAU, XAG, BTC-USD, VOO …";
     }
+    // interest paid out never compounds inside the deposit
+    if (method.value === "accrual") form.elements.compounding.closest(".field").style.display = form.elements.payout.value ? "none" : "";
+    form._payoutPreview?.();
   };
   const normSym = () => {  // crypto: plain "BTC" is a US-listed fund on Yahoo, not Bitcoin — always use the coin pair
     if (!method || method.value !== "market" || form.elements.asset_class.value !== "crypto") return;
@@ -953,6 +1015,7 @@ function wireForm(coll, item) {
     units.addEventListener("input", fill);
     per?.addEventListener("change", fill);
   }
+  if (method && form.elements.payout) wirePayout(form, toggle);
   if (method && form.elements.symbol) form.elements.symbol.addEventListener("change", () => { normSym(); toggle(); });
   if (method) {
     method.addEventListener("change", toggle);
@@ -1010,6 +1073,63 @@ function wireForm(coll, item) {
   }
 }
 
+const PAYOUT_MONTHS = { monthly: 1, quarterly: 3, half_yearly: 6, yearly: 12 };
+const PAYOUT_WORD = { monthly: "every month", quarterly: "every quarter", half_yearly: "every six months", yearly: "every year" };
+const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function addMonthsIso(iso, n) {  // same rule as the server: clamp to the month's last day
+  const [y, m, d] = iso.split("-").map(Number), t = new Date(y, m - 1 + n, 1);
+  t.setDate(Math.min(d, new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate()));
+  return isoDate(t);
+}
+function monthsBetweenIso(a, b) {
+  const [ay, am] = a.split("-").map(Number), [by, bm] = b.split("-").map(Number), m = (by - ay) * 12 + (bm - am);
+  return addMonthsIso(a, m) > b ? m - 1 : m;
+}
+
+// FD tenure boxes fill the maturity date (and back); a live line shows what the deposit will pay
+function wirePayout(form, toggle) {
+  const E = form.elements, out = document.createElement("div");
+  out.className = "hint check-out up";
+  E.payout.closest(".field").appendChild(out);
+  const fromDates = () => {
+    if (!E.start_date.value || !E.maturity_date.value || E.maturity_date.value <= E.start_date.value) return;
+    const m = monthsBetweenIso(E.start_date.value, E.maturity_date.value);
+    E.tenure_y.value = Math.floor(m / 12) || ""; E.tenure_m.value = m % 12 || "";
+  };
+  const fromTenure = () => {
+    const m = (+E.tenure_y.value || 0) * 12 + (+E.tenure_m.value || 0);
+    if (E.start_date.value && m > 0) E.maturity_date.value = addMonthsIso(E.start_date.value, m);
+  };
+  form._payoutPreview = () => {
+    const P = +E.principal.value || 0, r = (+E.rate.value || 0) / 100, ccy = E.currency.value, step = PAYOUT_MONTHS[E.payout.value];
+    const start = E.start_date.value, mat = E.maturity_date.value > start ? E.maturity_date.value : "";
+    out.innerHTML = "";
+    if (!P || !r || E.method.value !== "accrual") return;
+    if (!step) {
+      if (!start || !mat) return;
+      const n = +E.compounding.value, t = (new Date(mat) - new Date(start)) / 864e5 / 365.25;
+      const v = n > 0 ? P * (1 + r / n) ** (n * t) : P * (1 + r * t);
+      out.innerHTML = `Pays <b>${fmt(v, ccy)}</b> on ${fmtDate(mat)} · ${fmt(v - P, ccy)} interest`;
+      return;
+    }
+    const per = (P * r * step) / 12;
+    if (!start || !mat) { out.innerHTML = `<b>${fmt(per, ccy)}</b> ${PAYOUT_WORD[E.payout.value]}${start ? ` from ${fmtDate(addMonthsIso(start, step))}` : ""}`; return; }
+    let k = 1, last = start;
+    while (addMonthsIso(start, k * step) < mat) { last = addMonthsIso(start, k * step); k++; }
+    const m = monthsBetweenIso(last, mat), days = (new Date(mat) - new Date(addMonthsIso(last, m))) / 864e5;
+    const stub = P * r * (m / 12 + days / 365), total = per * (k - 1) + stub;
+    out.innerHTML = `<b>${fmt(per, ccy)}</b> ${PAYOUT_WORD[E.payout.value]} from ${fmtDate(addMonthsIso(start, step))} · ${k} payments · <b>${fmt(total, ccy)}</b> interest in total`
+      + (Math.abs(stub - per) > 0.5 ? ` · last one ${fmt(stub, ccy)}` : "") + ` · ${fmt(P, ccy)} back on ${fmtDate(mat)}`;
+  };
+  if (!E.tenure_y.value && !E.tenure_m.value) fromDates();
+  E.tenure_y.addEventListener("input", () => { fromTenure(); form._payoutPreview(); });
+  E.tenure_m.addEventListener("input", () => { fromTenure(); form._payoutPreview(); });
+  E.start_date.addEventListener("change", () => { if (+E.tenure_y.value || +E.tenure_m.value) fromTenure(); else fromDates(); form._payoutPreview(); });
+  E.maturity_date.addEventListener("change", () => { fromDates(); form._payoutPreview(); });
+  E.payout.addEventListener("change", toggle);
+  ["principal", "rate", "compounding", "currency"].forEach((k) => E[k].addEventListener("input", form._payoutPreview));
+}
+
 function openModal(title, body, onSave, wide = false) {
   $("#modal-root").innerHTML = `<div class="modal-bg"><div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true">
     <div class="modal-h"><h2>${title}</h2><button class="icon-btn" data-close>✕</button></div>
@@ -1025,14 +1145,28 @@ function openModal(title, body, onSave, wide = false) {
     $("#modal-root input")?.focus();
   }
 }
+// downloads go through fetch so the session token travels in a header, never in a URL that browser history keeps
+async function download(path) {
+  try {
+    const res = await fetch(path, { headers: { "X-Session": state.token || "" } });
+    if (res.status === 401) return lockUI();
+    if (!res.ok) throw new Error(`Download failed (${res.status})`);
+    const name = (res.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || "export";
+    const url = URL.createObjectURL(await res.blob());
+    const a = Object.assign(document.createElement("a"), { href: url, download: name });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  } catch (e) { toast(e.message, "error"); }
+}
 function closeModal() { $("#modal-root").innerHTML = ""; }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
 // ------------------------------------------------------------------ actions
 function bindActions(root) {
   root.addEventListener("click", async (e) => {
-    const t = e.target.closest("[data-act],[data-edit],[data-del],[data-nav-go],[data-schedule],[data-who],[data-login]");
+    const t = e.target.closest("[data-act],[data-edit],[data-del],[data-nav-go],[data-schedule],[data-who],[data-login],[data-download]");
     if (!t) return;
+    if (t.dataset.download) return download(t.dataset.download);
     if (t.dataset.navGo) { location.hash = t.dataset.navGo; return; }
     if (t.dataset.login) return brokerLogin(t.dataset.login);
     if (t.dataset.who) { state.who = t.dataset.who; localStorage.setItem("fw_who", state.who); $("#who-select").value = state.who; location.hash = "dashboard"; await refresh(); return; }
@@ -1044,16 +1178,35 @@ function bindActions(root) {
     if (t.dataset.del) {
       const [coll, id] = t.dataset.del.split(":");
       const it = state.data[coll].find((x) => x.id === id);
-      return openModal("Delete?", `<p>Delete <b>${esc(it?.name || it?.symbol || "this item")}</b>? This cannot be undone (but an encrypted backup from the last hour exists).</p>`, async () => {
+      const del = async () => {
         try { await api(`/api/${coll}/${id}`, { method: "DELETE" }); toast("Deleted"); if (coll === "members") { await loadAll(); renderShell(); } else await refresh(); return true; }
         catch (err) { toast(err.message, "error"); return false; }
-      });
+      };
+      if (coll === "members") {  // removing a person re-homes everything they own, so make them type the name to confirm
+        const owned = { assets: "asset", holdings: "stock holding", loans: "loan", goals: "goal", transactions: "transaction", bills: "bill" };
+        const counts = Object.entries(owned).map(([c, w]) => [state.data[c]?.filter((x) => x.owner === id).length || 0, w]).filter(([n]) => n);
+        const list = counts.length ? counts.map(([n, w]) => `<b>${n}</b> ${w}${n > 1 ? "s" : ""}`).join(", ") : "nothing yet";
+        openModal(`Remove ${esc(it.name)}?`, `<form id="item-form"><p><b>${esc(it.name)}</b> owns ${list}.</p>
+          <p class="sec">None of that is deleted. It all becomes <b>Joint</b> (shared equally between the remaining members), and ${esc(it.name)}'s own dashboard and net worth disappear. This cannot be undone, though an encrypted backup from the last hour exists.</p>
+          <div class="field"><label>Type <b>${esc(it.name)}</b> to confirm</label><input class="ctl" id="del-confirm" autocomplete="off"></div></form>`, async () => {
+          if ($("#del-confirm").value.trim().toLowerCase() !== it.name.trim().toLowerCase()) { toast(`Type "${it.name}" exactly to remove this member`, "error"); return false; }
+          return del();
+        });
+      } else {
+        openModal("Delete?", `<p>Delete <b>${esc(it?.name || it?.symbol || it?.description || "this item")}</b>? This cannot be undone (but an encrypted backup from the last hour exists).</p>`, del);
+      }
+      const sv = $("#modal-save"); if (sv) { sv.textContent = "Delete"; sv.classList.remove("primary"); sv.classList.add("danger"); }
+      return;
     }
     const act = t.dataset.act;
     if (act === "add-asset") openForm("assets");
     if (act === "add-holding") openForm("holdings", null, { market: t.dataset.market || state.view.split("-")[1] });
     if (act === "add-loan") openForm("loans");
     if (act === "add-goal") openForm("goals");
+    if (act === "add-txn") openForm("transactions");
+    if (act === "add-bill") openForm("bills");
+    if (act === "import-statement") openImport();
+    if (act === "set-budget") { e.preventDefault(); openBudgetForm(); }
     if (act === "add-member") openForm("members");
     if (act === "add-conn") openConnForm();
     if (act === "edit-conn") openConnForm(state.data.connections.find((c) => c.id === t.dataset.id));
