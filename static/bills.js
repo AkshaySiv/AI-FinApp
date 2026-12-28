@@ -170,12 +170,16 @@ function billsBanner() {
   const txt = due.slice(0, 3).map((i) => { const n = daysUntil(i.date); return `<b>${esc(i.name)}</b> ${n < 0 ? `${-n}d overdue` : n === 0 ? "today" : `in ${n}d`}`; }).join(", ");
   return `<div class="banner ${due.some((i) => daysUntil(i.date) < 0) ? "warn" : "info"}">⏰ <span>${due.length} bill${due.length > 1 ? "s" : ""} need${due.length > 1 ? "" : "s"} paying: ${txt}${due.length > 3 ? "…" : ""}</span><button class="btn sm" data-nav-go="bills">Open bills</button></div>`;
 }
+const BADGE_DAYS = 7;  // the sidebar counts what you pay yourself that is overdue or due within a week
 function updateBillsBadge() {
   const el = $('.nav-item[data-nav="bills"]');
   if (!el) return;
-  const n = dueSoon().length;
+  const due = billItems().filter((i) => ["bill", "emi", "nps"].includes(i.kind) && !i.autopay && daysUntil(i.date) <= Math.max(BADGE_DAYS, i.remind));
+  const late = due.filter((i) => daysUntil(i.date) < 0).length;
   let badge = $(".nav-badge", el);
-  if (!n) { badge?.remove(); return; }
+  if (!due.length) { badge?.remove(); return; }
   if (!badge) { badge = document.createElement("span"); badge.className = "nav-badge"; el.appendChild(badge); }
-  badge.textContent = n;
+  badge.textContent = due.length;
+  badge.classList.toggle("soon", !late);
+  badge.title = late ? `${late} overdue, ${due.length - late} due this week` : `${due.length} due within ${BADGE_DAYS} days`;
 }
