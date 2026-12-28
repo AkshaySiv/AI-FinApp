@@ -44,7 +44,9 @@ state.range = "1M";
       const who = state.who === "family" ? "your family's" : `${esc(memberName(state.who))}'s`;
       const hour = new Date().getHours(), greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
       const owner = esc(state.data.members[0]?.name || "there");
-      const due = billItems().filter((i) => !i.autopay || daysUntil(i.date) >= 0);  // bills + loan EMIs, overdue first then by date
+      const now = new Date(), horizon = new Date(now.getFullYear(), now.getMonth() + 2, 0);  // last day of next month
+      const dueBy = `${horizon.getFullYear()}-${String(horizon.getMonth() + 1).padStart(2, "0")}-${String(horizon.getDate()).padStart(2, "0")}`;
+      const due = billItems().filter((i) => (!i.autopay || daysUntil(i.date) >= 0) && i.date <= dueBy);  // bills + loan EMIs through next month, overdue first then by date
       const classes = [...s.by_class].sort((a, b) => b.value - a.value), top = classes, tot = t.assets || 1;  // every class that holds value, none folded away
       const kcard = (icon, label, val, sub) => `<section class="card"><div class="stat-label" style="display:flex;gap:8px;align-items:center">${ic(icon)} ${label}</div><div class="stat-value" style="font-size:28px">${val}</div><div class="stat-sub">${sub}</div></section>`;
       return `
@@ -66,7 +68,7 @@ state.range = "1M";
         ${kcard("loans", "Liabilities", fmt(t.liabilities), `Debt / assets ${(t.debt_ratio * 100).toFixed(1)}%`).replace('class="card"', 'class="card c4"')}
         ${kcard("equity", "Stocks &amp; funds P&amp;L", `<span class="${signCls(t.equity_pnl)}">${t.equity_pnl >= 0 ? "+" : ""}${fmt(t.equity_pnl)}</span>`, `<span class="${signCls(t.equity_pnl)}">${pct(t.equity_pnl_pct)}</span> on ${fmt(t.equity_cost, cur, { compact: true })} invested`).replace('class="card"', 'class="card c4"')}
         ${kcard("cashflow", "Monthly EMI", fmt(t.monthly_emi), `${s.loans.filter((l) => l.active).length} active loan(s)`).replace('class="card"', 'class="card c4"')}
-        <section class="card c8"><div class="card-h"><h3>Upcoming payments</h3><span class="dchip">${due.length}</span><div class="spacer"></div><a class="btn sm ghost" href="#bills">View all ${ic("arrow")}</a></div>
+        <section class="card c8"><div class="card-h"><h3>Upcoming payments</h3><span class="stat-sub" style="margin:0">through ${horizon.toLocaleDateString("en", { month: "short" })}</span><span class="dchip">${due.length}</span><div class="spacer"></div><a class="btn sm ghost" href="#bills">View all ${ic("arrow")}</a></div>
           ${due.length ? `<table class="dtable"><thead><tr><th>Due</th><th>Payment</th><th>Status</th><th class="n">Amount</th></tr></thead><tbody>${due.slice(0, 6).map((u) => `<tr><td style="white-space:nowrap">${fmtDate(u.date)}</td><td><b>${esc(u.name)}</b><div class="stat-sub" style="margin:0">${esc(u.cat)}${u.autopay ? " · autopay" : ""}</div></td><td>${billPill(u)}</td><td class="n">${u.amount ? fmt(u.amount, u.currency) : "—"}${u.amount && u.currency !== cur ? `<div class="stat-sub" style="margin:0">≈ ${fmt(conv(u.amount, u.currency))}</div>` : ""}</td></tr>`).join("")}</tbody></table>${due.length > 6 ? `<div class="stat-sub" style="margin-top:10px">+ ${due.length - 6} more in Bills</div>` : ""}` : `<div class="empty">Nothing due. Add bills in the Bills page.</div>`}</section>
         <section class="card c4"><div class="card-h"><h3>Quick actions</h3></div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn primary" data-act="add-asset" style="justify-content:center">${ic("plus")} Asset</button><button class="btn" data-nav-go="equity" style="justify-content:center">${ic("equity")} Holding</button><button class="btn" data-nav-go="loans" style="justify-content:center;grid-column:span 2">${ic("loans")} Loans &amp; what-if</button></div>
