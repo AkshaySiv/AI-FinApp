@@ -49,6 +49,7 @@ VALUATION_METHODS = {
     "market": "Live market price (stocks, ETFs, gold, silver, crypto)",
     "nav": "Mutual fund NAV — India (AMFI, daily)",
     "accrual": "Interest accrual (FD, RD, EPF, PPF, bonds)",
+    "nps": "NPS — balance from statement (locked till 60)",
     "appreciation": "Yearly growth / depreciation (property, vehicles)",
     "broker": "Synced from broker (Zerodha / Fyers)",
 }
@@ -58,6 +59,8 @@ DEFAULT_METHOD = {
     "other": "manual",
 }
 PAYOUTS = {"monthly": 1, "quarterly": 3, "half_yearly": 6, "yearly": 12}  # months between interest payouts
+NPS_AGE = 60            # the account opens up at this age
+NPS_LUMP_SHARE = 0.60   # at 60, up to this much can be taken as cash; the rest must buy an annuity
 PAYOUT_LABELS = {"": "At maturity", "monthly": "Monthly", "quarterly": "Quarterly", "half_yearly": "Half-yearly", "yearly": "Yearly"}
 
 
@@ -228,6 +231,11 @@ def asset_value(a: dict, fx: dict, today: date | None = None) -> tuple[float, fl
             v = num(a.get("units")) * price
         return v, (inv if inv is not None else v), ccy
 
+    if method == "nps":
+        extra = nps_contributed_since(a, today)  # paid after the statement: counted at cost until the balance is updated
+        v = (manual or (inv or 0.0)) + extra
+        return v, ((inv + extra) if inv is not None else v), ccy
+
     if method == "accrual":
         P = num(a.get("principal"))
         r = num(a.get("rate")) / 100
@@ -249,6 +257,55 @@ def asset_value(a: dict, fx: dict, today: date | None = None) -> tuple[float, fl
         return v, (inv if inv is not None else B), ccy
 
     return manual, (inv if inv is not None else manual), ccy
+
+
+# ---------- NPS ----------
+def nps_unlock_date(a: dict, members: list) -> date | None:
+    """The day the owner turns 60. Joint accounts, or a member without a date of birth, have no date."""
+    m = next((x for x in members if x.get("id") == a.get("owner")), None)
+    dob = parse_date((m or {}).get("dob"))
+    return add_months(dob, 12 * NPS_AGE) if dob else None
+
+
+def nps_schedule(a: dict, until: date | None, end: date | None = None) -> list[date]:
+    """Monthly contribution dates from the day tracking began, up to `until` (inclusive) or age 60."""
+    track = parse_date(a.get("track_from"))
+    if not track or num(a.get("contrib_amount")) <= 0 or not until:
+        return []
+    day = min(max(int(num(a.get("contrib_day"), 1)), 1), 28)
+    d = date(track.year, track.month, day)
+    if d < track:
+        d = add_months(d, 1)
+    out = []
+    while d <= until and (not end or d < end) and len(out) < 1200:
+        out.append(d)
+        d = add_months(d, 1)
+    return out
+
+
+def nps_contributed_since(a: dict, today: date) -> float:
+    """Contributions made after the balance/units date: ticked ones, or every scheduled one when on autopay."""
+    as_of = (a.get("as_of") or "")[:10]
+    if int(num(a.get("contrib_autopay"))):
+        amt = num(a.get("contrib_amount"))
+        return sum(amt for d in nps_schedule(a, today) if d.isoformat() > as_of)
+    return sum(num(p.get("amount")) for p in a.get("contributions") or [] if (p.get("due") or "") > as_of)
+
+
+def nps_due(a: dict, end: date | None, today: date | None = None) -> dict | None:
+    """Next contribution: the oldest one not ticked (which can be overdue), or on autopay the next date from today.
+    Nothing is due from age 60 (`end`) onwards."""
+    today = today or date.today()
+    paid = {p.get("due") for p in a.get("contributions") or []}
+    last = max((parse_date(d) for d in paid if parse_date(d)), default=today)
+    sched = nps_schedule(a, add_months(max(today, last), 1), end)  # paying ahead still shows the one after
+    if int(num(a.get("contrib_autopay"))):
+        nxt = [x for x in sched if x >= today]
+        return {"date": nxt[0].isoformat(), "amount": num(a.get("contrib_amount"))} if nxt else None
+    for d in sched:
+        if d.isoformat() not in paid:
+            return {"date": d.isoformat(), "amount": num(a.get("contrib_amount"))}
+    return None
 
 
 # ---------- interest payouts (passive income) ----------
@@ -407,12 +464,15 @@ def summarize(data: dict, cur: str, who: str = "family") -> dict:
             goal_linked[item["goal_id"]] = goal_linked.get(item["goal_id"], 0.0) + C(v, ccy)  # full value, goal-level
             goal_items.setdefault(item["goal_id"], []).append({
                 "kind": kind, "id": item.get("id"), "name": item.get("name") or item.get("symbol") or "Item",
-                "currency": ccy, "value": C(v, ccy), "cost": C(c, ccy)})
+                "currency": ccy, "value": C(v, ccy), "cost": C(c, ccy), "cls": cls, "owner": item.get("owner", "joint")})
         return vv, cc
 
     mf = {"value": 0.0, "cost": 0.0, "count": 0}
+    nps_part: dict[str, float] = {}  # NPS sits inside its asset class; this is its share of that class
     for a in data.get("assets", []):
         vv, cc = add_asset("asset", a, a.get("asset_class", "other"))
+        if a.get("method") == "nps":
+            nps_part[a.get("asset_class", "other")] = nps_part.get(a.get("asset_class", "other"), 0.0) + vv
         if a.get("asset_class") == "mutual_fund" and share_for(a.get("owner", "joint"), members, who) > 0:
             mf["value"] += vv
             mf["cost"] += cc
@@ -456,6 +516,18 @@ def summarize(data: dict, cur: str, who: str = "family") -> dict:
             upcoming.append({"id": ln["id"], "name": ln.get("name"), "date": st["next_due"], "emi": st["emi"],
                              "currency": ccy, "emi_conv": emi_c, "manual": False, "overdue": False})
     upcoming.sort(key=lambda r: r["date"])
+
+    contribs = []  # NPS contributions due, shown on Bills next to EMIs
+    for a in data.get("assets", []):
+        if a.get("method") != "nps" or share_for(a.get("owner", "joint"), members, who) == 0:
+            continue
+        due = nps_due(a, nps_unlock_date(a, members))
+        if due:
+            ccy = a.get("currency", "INR")
+            contribs.append({"id": a["id"], "name": a.get("name"), "owner": a.get("owner"), "date": due["date"],
+                             "amount": due["amount"], "currency": ccy, "manual": not int(num(a.get("contrib_autopay"))),
+                             "overdue": due["date"] < date.today().isoformat()})
+    contribs.sort(key=lambda r: r["date"])
 
     today = date.today()
     goals_out = []
@@ -510,7 +582,7 @@ def summarize(data: dict, cur: str, who: str = "family") -> dict:
                       "pnl": mf["value"] - mf["cost"], "pnl_pct": (mf["value"] / mf["cost"] - 1) if mf["cost"] else 0.0,
                       "count": mf["count"], "nav": "assets"}],
         "by_class": [{"key": k, "label": ASSET_CLASSES[k], "value": v, "cost": class_cost.get(k, 0.0),
-                      "count": class_count.get(k, 0)} for k, v in by_class.items() if v > 0.005],
+                      "count": class_count.get(k, 0), "nps": nps_part.get(k, 0.0)} for k, v in by_class.items() if v > 0.005],
         "by_currency": [{"currency": k, "value": v, "liabilities": liab_ccy.get(k, 0.0)} for k, v in by_currency.items()],
         "by_member": [{"id": m["id"], "name": m["name"], "assets": member_assets.get(m["id"], 0.0),
                        "liabilities": member_liab.get(m["id"], 0.0),
@@ -518,6 +590,7 @@ def summarize(data: dict, cur: str, who: str = "family") -> dict:
         "markets": markets,
         "loans": loans_out,
         "upcoming_emis": upcoming,
+        "upcoming_contribs": contribs,
         "goals": goals_out,
         "history": history,
     }

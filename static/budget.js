@@ -73,7 +73,7 @@ VIEWS.budget = {
         ${fam ? `<button class="btn sm" data-act="set-budget">Set budgets</button>` : ""}<button class="btn sm" data-act="add-txn">+ Add expense</button><button class="btn sm primary" data-act="import-statement">⇪ Import statement</button></div>
       <div class="grid kpis">
         ${kpi(`Spent in ${monthLabel(B.month).split(" ")[0]}`, fmt(m.spent), totalLimit ? `of ${fmt(totalLimit, cur, { compact: true })} budget` : fam ? `<a href="#budget" data-act="set-budget">Set a budget</a>` : "your share of spending", "hero")}
-        ${kpi("Left to spend", totalLimit ? `<span class="${totalLimit - m.spent >= 0 ? "up" : "down"}">${fmt(totalLimit - m.spent)}</span>` : "—", totalLimit ? (isNow ? `${daysLeft} day(s) to go · ${fmt(Math.max(totalLimit - m.spent, 0) / Math.max(daysLeft, 1))}/day` : "for the month") : "no budget set")}
+        ${kpi("Left to spend", totalLimit ? `<span class="${totalLimit - m.spent >= 0 ? "up" : "down"}">${fmt(totalLimit - m.spent)}</span>` : "—", totalLimit ? (isNow ? `${daysLeft} day(s) to go · ${fmt(Math.max(totalLimit - m.spent, 0) / Math.max(daysLeft, 1))}/day` : "for the month") : fam ? `<a href="#budget" data-act="set-budget">Set a budget</a>` : "Budgets are set in the Family view")}
         ${kpi("Over budget", over.length ? `<span class="down">${over.length} categor${over.length > 1 ? "ies" : "y"}</span>` : totalLimit ? `<span class="up">None</span>` : "—", over.map((k) => esc(CAT()[k])).slice(0, 2).join(", "))}
         ${kpi("Vs last month", change == null ? "—" : `<span class="${change <= 0 ? "up" : "down"}">${pct(change)}</span>`, prev.spent ? `${fmt(prev.spent, cur, { compact: true })} last month` : "no data last month")}
         ${kpi("Money in", `<span class="up">${fmt(m.income)}</span>`, "salary, interest and other income recorded")}
@@ -178,13 +178,21 @@ function openImport() {
 
 function renderImportPreview(p) {
   const out = p.rows.filter((r) => r.direction === "out" && !r.duplicate), dup = p.rows.filter((r) => r.duplicate).length;
+  const dupMonths = [...new Set(p.rows.filter((r) => r.duplicate).map((r) => r.date.slice(0, 7)))].sort().map(monthLabel);
   const from = p.rows[0]?.date, to = p.rows[p.rows.length - 1]?.date;
-  $("#imp-preview").innerHTML = `<div class="banner info" style="margin-bottom:10px">✓ <span>Found <b>${p.rows.length}</b> transactions from ${fmtDate(from)} to ${fmtDate(to)}${dup ? ` · <b>${dup}</b> already imported (unticked)` : ""}. Check the categories, then add them.</span></div>
+  $("#imp-preview").innerHTML = `<div class="banner info" style="margin-bottom:10px">✓ <span>Found <b>${p.rows.length}</b> transactions from ${fmtDate(from)} to ${fmtDate(to)}${dup ? ` · <b>${dup}</b> already imported (unticked), in Budget under ${esc(dupMonths.join(", "))}. Switch the person at the top to Family if you don't see them` : ""}. Check the categories, then add them.</span></div>
     <div class="table-wrap" style="max-height:360px;overflow:auto"><table><thead><tr><th><input type="checkbox" id="imp-all" checked aria-label="Select all"></th><th>Date</th><th>Description</th><th class="num">Amount</th><th>Category</th></tr></thead><tbody>
     ${p.rows.map((r, i) => `<tr data-i="${i}" class="${r.duplicate ? "muted" : ""}"><td><input type="checkbox" ${r.duplicate ? "" : "checked"} aria-label="Include"></td>
       <td>${fmtDate(r.date)}</td><td style="white-space:normal;min-width:220px">${esc(r.description)}${r.duplicate ? ` <span class="tag">already added</span>` : ""}</td>
       <td class="num ${r.direction === "in" ? "up" : ""}">${r.direction === "in" ? "+" : ""}${numf(r.amount)}</td><td>${catSelect(r.category, 'aria-label="Category"')}</td></tr>`).join("")}</tbody></table></div>
     <div class="muted" style="font-size:12px;margin-top:8px">${out.length} spends totalling ${numf(out.reduce((a, r) => a + r.amount, 0))} · amounts in money received show with +</div>`;
-  $("#imp-all").addEventListener("change", (e) => $$("#imp-preview tr[data-i] input[type=checkbox]").forEach((c) => { c.checked = e.target.checked; }));
-  $("#modal-save").textContent = `Add ${p.rows.filter((r) => !r.duplicate).length} transactions`;
+  // the button counts what is ticked; rows already imported are skipped by the server even when ticked
+  const label = () => {
+    const ticked = $$("#imp-preview tr[data-i]").filter((r) => $("input[type=checkbox]", r).checked).map((r) => p.rows[+r.dataset.i]);
+    const fresh = ticked.filter((r) => !r.duplicate).length, again = ticked.length - fresh;
+    $("#modal-save").textContent = `Add ${fresh} transaction${fresh === 1 ? "" : "s"}${again ? ` (${again} already added)` : ""}`;
+  };
+  $("#imp-all").addEventListener("change", (e) => { $$("#imp-preview tr[data-i] input[type=checkbox]").forEach((c) => { c.checked = e.target.checked; }); label(); });
+  $("#imp-preview").addEventListener("change", (e) => { if (e.target.matches("tr[data-i] input[type=checkbox]")) label(); });
+  label();
 }

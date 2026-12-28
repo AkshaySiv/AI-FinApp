@@ -3,6 +3,7 @@
 
 const CLASS_ICON = { cash: "◎", fixed_deposit: "▣", mutual_fund: "▥", stocks_in: "₹", stocks_us: "$", stocks_uae: "د", gold: "◆",
   real_estate: "⌂", retirement: "◷", bonds: "▤", crypto: "₿", insurance: "☂", vehicle: "▭", other: "◇" };
+const TOP_CLASSES = 5;  // the donut shows every class; its legend lists the largest until "View more" is clicked
 const STOCK_CLS = { stocks_in: "IN", stocks_us: "US", stocks_uae: "UAE" };
 const openClass = (k) => { state.assetFilter = k; if (state.view === "assets") renderView(); else location.hash = "assets"; };
 
@@ -14,7 +15,7 @@ function classRows(s) {
     const g = c.value - c.cost, has = Math.abs(g) > 0.5, share = c.value / total;
     return `<button class="alloc-row" data-cls="${c.key}">
       <span class="alloc-ico">${CLASS_ICON[c.key] || "◇"}</span>
-      <span class="alloc-main"><span class="alloc-name">${esc(c.label)} <span class="muted">· ${c.count}</span></span><span class="bar"><span style="width:${Math.max(share * 100, 0.8)}%"></span></span></span>
+      <span class="alloc-main"><span class="alloc-name">${esc(c.label)} <span class="muted">· ${c.count}${c.nps > 0.5 ? ` · NPS ${fmt(c.nps, cur, { compact: true })}` : ""}</span></span><span class="bar"><span style="width:${Math.max(share * 100, 0.8)}%"></span></span></span>
       <span class="alloc-val"><b>${fmt(c.value, cur, { compact: true })}</b><span class="muted">${(share * 100).toFixed(1)}%</span></span>
       <span class="alloc-gain ${has ? signCls(g) : "muted"}">${has ? `${g >= 0 ? "▲" : "▼"} ${fmt(Math.abs(g), cur, { compact: true })}${c.cost ? `<span>${pct(g / c.cost)}</span>` : ""}` : "—"}</span>
       <span class="alloc-go">›</span></button>`; }).join("")}</div>`;
@@ -47,7 +48,7 @@ state.range = "1M";
       const now = new Date(), horizon = new Date(now.getFullYear(), now.getMonth() + 2, 0);  // last day of next month
       const dueBy = `${horizon.getFullYear()}-${String(horizon.getMonth() + 1).padStart(2, "0")}-${String(horizon.getDate()).padStart(2, "0")}`;
       const due = billItems().filter((i) => (!i.autopay || daysUntil(i.date) >= 0) && i.date <= dueBy);  // bills + loan EMIs through next month, overdue first then by date
-      const classes = [...s.by_class].sort((a, b) => b.value - a.value), top = classes, tot = t.assets || 1;  // every class that holds value, none folded away
+      const top = [...s.by_class].sort((a, b) => b.value - a.value), tot = t.assets || 1, rest = top.length - TOP_CLASSES;
       const kcard = (icon, label, val, sub) => `<section class="card"><div class="stat-label" style="display:flex;gap:8px;align-items:center">${ic(icon)} ${label}</div><div class="stat-value" style="font-size:28px">${val}</div><div class="stat-sub">${sub}</div></section>`;
       return `
       <div class="ph"><div><h1>${greet}, ${owner}.</h1><p>Here is where ${who} money stands today.</p></div>
@@ -63,7 +64,7 @@ state.range = "1M";
         </section>
         <section class="card c4"><div class="card-h"><h3>Allocation by asset class</h3><div class="spacer"></div><a class="btn sm ghost" href="#assets">Details ${ic("arrow")}</a></div>
           ${top.length ? `<div class="donut-box"><canvas id="ch-donut" aria-label="Allocation by asset class"></canvas><div class="mid"><div class="stat-sub" style="margin:0">Total assets</div><b style="font-size:20px">${fmt(t.assets, cur, { compact: true })}</b></div></div>
-          <div class="dleg">${top.map((c, i) => `<div><i style="background:${S[i % S.length]}"></i>${esc(c.label)}<b>${fmt(c.value, cur, { compact: true })}</b><span>${((c.value / tot) * 100).toFixed(0)}%</span></div>`).join("")}</div>` : emptyState("No assets yet.", "add-asset", "Add an asset")}
+          <div class="dleg">${top.map((c, i) => `<div${i >= TOP_CLASSES ? ` class="dleg-more" hidden` : ""}><i style="background:${S[i % S.length]}"></i>${esc(c.label)}${c.nps > 0.5 ? ` <small class="muted">(NPS ${fmt(c.nps, cur, { compact: true })})</small>` : ""}<b>${fmt(c.value, cur, { compact: true })}</b><span>${((c.value / tot) * 100).toFixed(0)}%</span></div>`).join("")}${rest > 0 ? `<button type="button" class="btn sm ghost" id="dleg-toggle" style="align-self:flex-start;padding-left:0;color:var(--accent)">View ${rest} more</button>` : ""}</div>` : emptyState("No assets yet.", "add-asset", "Add an asset")}
         </section>
         ${kcard("loans", "Liabilities", fmt(t.liabilities), `Debt / assets ${(t.debt_ratio * 100).toFixed(1)}%`).replace('class="card"', 'class="card c4"')}
         ${kcard("equity", "Stocks &amp; funds P&amp;L", `<span class="${signCls(t.equity_pnl)}">${t.equity_pnl >= 0 ? "+" : ""}${fmt(t.equity_pnl)}</span>`, `<span class="${signCls(t.equity_pnl)}">${pct(t.equity_pnl_pct)}</span> on ${fmt(t.equity_cost, cur, { compact: true })} invested`).replace('class="card"', 'class="card c4"')}
@@ -73,8 +74,7 @@ state.range = "1M";
         <section class="card c4"><div class="card-h"><h3>Quick actions</h3></div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn primary" data-act="add-asset" style="justify-content:center">${ic("plus")} Asset</button><button class="btn" data-nav-go="equity" style="justify-content:center">${ic("equity")} Holding</button><button class="btn" data-nav-go="loans" style="justify-content:center;grid-column:span 2">${ic("loans")} Loans &amp; what-if</button></div>
           <div class="ai-box"><div class="t">Advisor</div><h4>Ask about your numbers</h4><p>Get a plain-English read on savings, EMIs and concentration, answered locally.</p><a class="btn sm" href="#insights" style="color:var(--ai)">Explore insights ${ic("arrow")}</a></div></section>
-        <section class="card c12"><div class="card-h"><h3>Goal progress</h3><div class="spacer"></div><a class="btn sm ghost" href="#goals">All goals ${ic("arrow")}</a></div>
-          ${s.goals.length ? `<div style="display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">${s.goals.slice(0, 4).map((g, i) => `<div style="display:flex;align-items:center;gap:16px;min-width:0">${ring(g.progress, g.progress >= 1 ? "var(--good)" : S[i % S.length])}<div style="min-width:0"><b>${esc(g.name)}</b><div class="stat-sub" style="margin:2px 0 0;font-variant-numeric:tabular-nums">${fmt(g.saved, g.currency, { compact: true })} of ${fmt(g.target, g.currency, { compact: true })}</div><div class="stat-sub" style="margin:0">${g.linked.length ? `${g.linked.length} linked${g.linked_pnl_pct != null ? ` · <span class="${signCls(g.linked_pnl_pct)}">${pct(g.linked_pnl_pct)}</span>` : ""} · ` : ""}${g.target_date ? "By " + (new Date(g.target_date + "T00:00:00").toLocaleDateString("en", { month: "short", year: "numeric" })) : "No target date"}</div></div></div>`).join("")}</div>` : emptyState("Set a goal such as a house, education or retirement.", "add-goal", "Add a goal")}</section>
+        ${goalProgressCard(s, S)}
       </div>`;
     },
     after() {
@@ -92,6 +92,11 @@ state.range = "1M";
             plugins: { tooltip: { callbacks: { label: (c) => ` Net worth ${fmt(c.raw)}` } } } },
         });
       }
+      $("#dleg-toggle")?.addEventListener("click", (e) => {
+        const more = $$(".dleg-more"), open = more[0]?.hidden;
+        more.forEach((el) => { el.hidden = !open; });
+        e.currentTarget.textContent = open ? "View less" : `View ${more.length} more`;
+      });
       const top = [...s.by_class].sort((a, b) => b.value - a.value);
       if (top.length) mkChart("ch-donut", { type: "doughnut", data: { labels: top.map((c) => c.label), datasets: [{ data: top.map((c) => c.value), backgroundColor: top.map((_, i) => S[i % S.length]), borderColor: cssVar("--surface-1"), borderWidth: 3 }] },
         options: { maintainAspectRatio: false, cutout: "76%", plugins: { tooltip: { callbacks: { label: (c) => ` ${fmt(c.raw)}` } } } } });
@@ -138,28 +143,93 @@ const ring = (p, color) => {
 const pageHeadWith = (title, sub, btn) => `<div class="ph"><div><h1>${title}</h1><p>${sub}</p></div>${btn || ""}</div>`;
 const rowTools = (coll, id) => `<button class="icon-btn" data-edit="${coll}:${id}" aria-label="Edit">✎</button><button class="icon-btn" data-del="${coll}:${id}" aria-label="Delete">✕</button>`;
 
+// where a goal stands: reached, on track (today's amount grows to the target at the expected return), or needs saving
+function goalStatus(g) {
+  if (g.saved >= g.target) return { cls: "up", text: "Reached" };
+  if (g.target_date && g.months_left <= 0) return { cls: "down", text: "Past target date" };
+  const grown = g.saved * (1 + (g.expected_return ?? 8) / 1200) ** (g.months_left || 0);
+  return grown >= g.target ? { cls: "up", text: "On track" } : { cls: "warn", text: "Needs saving" };
+}
+
+function goalCard(g, color) {
+  const AC = state.meta.asset_classes, tgt = g.target || 1, st = goalStatus(g);
+  const linked = g.linked.map((l) => ({ ...l, v: conv(l.value, state.cur, g.currency) })).sort((a, b) => b.v - a.v);
+  const lv = linked.reduce((a, l) => a + l.v, 0), sep = +g.current_saved || 0, left = Math.max(g.target - g.saved, 0);
+  const grown = g.saved * (1 + (g.expected_return ?? 8) / 1200) ** (g.months_left || 0);
+  const w = (x) => `${Math.min((x / tgt) * 100, 100).toFixed(2)}%`;
+  const row = (l) => {
+    const gp = l.cost ? (l.value - l.cost) / l.cost : null;
+    return `<div class="gk-row"><span class="alloc-ico">${CLASS_ICON[l.cls] || "◇"}</span>
+      <span class="grow"><b>${esc(l.name)}</b><small>${esc(AC[l.cls] || state.meta.markets[STOCK_CLS[l.cls]]?.label || "")} · ${esc(memberName(l.owner))}</small></span>
+      <span class="gk-num"><b>${fmt(l.v, g.currency, { compact: true })}</b><small>${((l.v / tgt) * 100).toFixed(1)}% of goal${gp != null && Math.abs(gp) > 0.0005 ? ` · <span class="${signCls(gp)}">${pct(gp)}</span>` : ""}</small></span></div>`;
+  };
+  return `<section class="card gk" id="goal-${esc(g.id)}" style="grid-column:span 6">
+    <div style="display:flex;gap:20px;align-items:center">${ring(g.progress, g.progress >= 1 ? "var(--good)" : color)}
+      <div style="flex:1;min-width:0"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-size:17px">${esc(g.name)}</b><span class="dchip ${st.cls}">${st.text}</span>${g.priority ? `<span class="dchip">${esc(g.priority)}</span>` : ""}<span style="margin-left:auto;white-space:nowrap">${rowTools("goals", g.id)}</span></div>
+        <div class="stat-sub" style="margin:2px 0 0">${g.target_date ? `By ${fmtDate(g.target_date)}${g.months_left > 0 ? ` · ${g.months_left >= 12 ? Math.floor(g.months_left / 12) + " yr " : ""}${g.months_left % 12 ? (g.months_left % 12) + " mo" : ""} left` : ""}` : "No target date"} · ${esc(memberName(g.owner))}</div>
+        <div style="margin-top:8px;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums">${fmt(g.saved, g.currency)} <span class="stat-sub" style="font-weight:500">of ${fmt(g.target, g.currency)}</span></div></div></div>
+    <div class="gk-bar" role="img" aria-label="Funded ${Math.round(g.progress * 100)}%: linked assets and separate savings"><span style="width:${w(lv)};background:${color}"></span><span style="width:${w(sep)};background:color-mix(in srgb, ${color} 45%, transparent)"></span></div>
+    <div class="gk-legend"><span><i style="background:${color}"></i>Linked assets <b>${fmt(lv, g.currency, { compact: true })}</b></span>${sep ? `<span><i style="background:color-mix(in srgb, ${color} 45%, transparent)"></i>Saved separately <b>${fmt(sep, g.currency, { compact: true })}</b></span>` : ""}<span><i class="gap"></i>Still needed <b>${fmt(left, g.currency, { compact: true })}</b></span></div>
+    <div class="gk-sec"><div class="gk-h"><span>Counting toward this goal${linked.length ? ` · ${linked.length} asset${linked.length > 1 ? "s" : ""}` : ""}${g.linked_pnl_pct != null ? ` · <span class="${signCls(g.linked_pnl_pct)}">${pct(g.linked_pnl_pct)}</span> overall` : ""}</span><button class="btn sm ghost" data-golink="${g.id}" style="color:var(--accent)">${linked.length ? "Edit links" : "Link assets"}</button></div>
+      ${linked.length ? linked.slice(0, 5).map(row).join("") + (linked.length > 5 ? `<div class="gk-more" hidden>${linked.slice(5).map(row).join("")}</div><button type="button" class="btn sm ghost gk-toggle" data-n="${linked.length}" style="padding-left:0;color:var(--accent)">Show all ${linked.length}</button>` : "")
+        : `<div class="gk-empty">No assets linked yet. Link the investments you are keeping for this goal, such as EPF, a mutual fund or an FD, and their value counts toward it automatically.</div>`}
+      ${sep ? `<div class="gk-row"><span class="alloc-ico">₹</span><span class="grow"><b>Saved separately</b><small>entered on the goal</small></span><span class="gk-num"><b>${fmt(sep, g.currency, { compact: true })}</b><small>${((sep / tgt) * 100).toFixed(1)}% of goal</small></span></div>` : ""}</div>
+    <div class="gk-foot">${left > 0 ? `<span class="stat-sub" style="margin:0">${g.months_left > 0 ? `At ${numf(g.expected_return ?? 8)}% a year, today's ${fmt(g.saved, g.currency, { compact: true })} grows to <b>${fmt(grown, g.currency, { compact: true })}</b> by the target date` : "Target date reached"}</span>
+      <span style="text-align:right"><span class="stat-sub" style="margin:0">Invest per month</span><b style="display:block;font-size:18px;font-variant-numeric:tabular-nums">${fmt(g.required_monthly, g.currency)}</b></span>`
+      : `<span class="stat-sub up" style="margin:0">Target reached. Keep the linked assets, or move them to another goal.</span>`}</div></section>`;
+}
+
+// dashboard card: the goals that need attention first, each opening its card on the Goals page
+function goalProgressCard(s, S) {
+  const G = s.goals, SHOW = 4;
+  if (!G.length) return `<section class="card c12"><div class="card-h"><h3>Goal progress</h3></div>${emptyState("Set a goal such as a house, education or retirement.", "add-goal", "Add a goal")}</section>`;
+  const rank = (g) => ({ down: 0, warn: 1, up: 2 })[goalStatus(g).cls] + (g.saved >= g.target ? 1 : 0);
+  const sorted = [...G].sort((a, b) => rank(a) - rank(b) || (a.target_date || "9999").localeCompare(b.target_date || "9999"));
+  const monthly = G.reduce((a, g) => a + conv(g.required_monthly || 0, g.currency), 0), ok = G.filter((g) => goalStatus(g).cls === "up").length;
+  const tile = (g) => {
+    const st = goalStatus(g), base = S[G.indexOf(g) % S.length];  // same colour as on the Goals page
+    const color = g.progress >= 1 ? "var(--good)" : st.cls === "down" ? "var(--critical)" : st.cls === "warn" && g.months_left < 24 ? "var(--warning)" : base;
+    const lv = conv(g.linked_value || 0, state.cur, g.currency), sep = +g.current_saved || 0, w = (x) => `${Math.min((x / (g.target || 1)) * 100, 100).toFixed(2)}%`;
+    const badge = g.saved >= g.target ? `<span class="dchip up gk-need">Reached</span>` : st.cls === "down" ? `<span class="dchip down gk-need">Past target date</span>`
+      : g.required_monthly > 0 ? `<span class="dchip gk-need${color === "var(--warning)" ? " behind" : ""}">${fmt(g.required_monthly, g.currency, { compact: true })}/month needed</span>` : `<span class="dchip up gk-need">On track</span>`;
+    return `<a class="gp-tile" href="#goals?g=${encodeURIComponent(g.id)}" aria-label="Open ${esc(g.name)}">${ring(g.progress, color)}<div style="min-width:0;flex:1"><b>${esc(g.name)}</b>
+      <div class="stat-sub" style="margin:2px 0 0;font-variant-numeric:tabular-nums">${fmt(g.saved, g.currency, { compact: true })} of ${fmt(g.target, g.currency, { compact: true })}</div>
+      <div class="gp-bar" title="Linked assets ${fmt(lv, g.currency, { compact: true })} · saved separately ${fmt(sep, g.currency, { compact: true })}"><span style="width:${w(lv)};background:${color}"></span><span style="width:${w(sep)};background:color-mix(in srgb, ${color} 45%, transparent)"></span></div>
+      <div class="stat-sub" style="margin:0">${g.linked.length ? `${g.linked.length} linked · ` : ""}${g.target_date ? "By " + new Date(g.target_date + "T00:00:00").toLocaleDateString("en", { month: "short", year: "numeric" }) : "No target date"}</div>${badge}</div></a>`;
+  };
+  return `<section class="card c12"><div class="card-h"><h3>Goal progress</h3><span class="sub">Invest <b style="color:var(--text-primary)">${fmt(monthly, state.cur, { compact: true })}/month</b> across ${G.length} goal${G.length > 1 ? "s" : ""} · ${ok} on track</span><div class="spacer"></div><a class="btn sm ghost" href="#goals">All goals ${ic("arrow")}</a></div>
+    <div class="gp-grid">${sorted.slice(0, SHOW).map(tile).join("")}</div>
+    ${G.length > SHOW ? `<a href="#goals" class="btn sm ghost" style="margin-top:12px;padding-left:0;color:var(--accent)">+ ${G.length - SHOW} more goal${G.length - SHOW > 1 ? "s" : ""}</a>` : ""}</section>`;
+}
+
 VIEWS.goals = {
   ownHead: true,
   render() {
     const G = state.summary.goals, S = SERIES();
-    return pageHeadWith("Goals", "Progress includes savings and any assets linked to the goal. Needed per month assumes the return you set.", `<button class="btn primary" data-act="add-goal">${ic("plus")} New goal</button>`) +
-      (G.length ? `<div class="dgrid" style="margin-top:0">${G.map((g, i) => {
-        const left = Math.max(g.target - g.saved, 0);
-        return `<section class="card" style="grid-column:span 6">
-          <div class="row-flex" style="display:flex;gap:22px;align-items:center">${ring(g.progress, g.progress >= 1 ? "var(--good)" : S[i % S.length])}
-            <div style="flex:1;min-width:0"><div style="display:flex;gap:8px;align-items:center"><b style="font-size:17px">${esc(g.name)}</b>${g.priority ? `<span class="dchip">${esc(g.priority)}</span>` : ""}<span style="margin-left:auto;white-space:nowrap">${rowTools("goals", g.id)}</span></div>
-              <div class="stat-sub" style="margin:2px 0 0">${g.target_date ? `Target ${fmtDate(g.target_date)}${g.months_left ? ` · ${g.months_left} mo left` : ""}` : "No target date"} · ${ownerChip(g.owner)}</div>
-              <div style="margin-top:10px;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums">${fmt(g.saved, g.currency)} <span class="stat-sub" style="font-weight:500">of ${fmt(g.target, g.currency)}</span></div></div></div>
-          <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span class="stat-sub" style="margin:0">Linked assets${g.linked.length ? ` · ${fmt(g.linked_value, state.cur, { compact: true })}${g.linked_pnl_pct != null ? ` · <span class="${signCls(g.linked_pnl_pct)}">${pct(g.linked_pnl_pct)}</span>` : ""}` : ""}</span><button class="btn sm ghost" data-golink="${g.id}" style="color:var(--accent)">${g.linked.length ? "Edit links" : "Link assets"}</button></div>
-            ${g.linked.length ? g.linked.map((l) => { const gp = l.cost ? (l.value - l.cost) / l.cost : null; return `<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.name)}</span><span style="white-space:nowrap;font-variant-numeric:tabular-nums">${fmt(l.value)}${gp != null && Math.abs(gp) > 0.0005 ? ` <span class="${signCls(gp)}">${pct(gp)}</span>` : ""}</span></div>`; }).join("") : `<div class="stat-sub" style="margin:0">Tag assets such as EPF or a fund so this goal tracks their value.</div>`}
-            ${+g.current_saved ? `<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:13px"><span class="stat-sub" style="margin:0">Saved separately</span><span style="font-variant-numeric:tabular-nums">${fmt(g.current_saved, g.currency)}</span></div>` : ""}</div>
-          <div style="display:flex;justify-content:space-between;margin-top:12px;padding-top:14px;border-top:1px solid var(--border)"><span class="stat-sub" style="margin:0">${left > 0 ? `Remaining ${fmt(left, g.currency, { compact: true })} · ${numf(g.expected_return ?? 8)}% p.a.` : "Goal reached"}</span><span><span class="stat-sub">Needed per month </span><b style="font-variant-numeric:tabular-nums">${fmt(g.required_monthly, g.currency)}</b></span></div></section>`;
-      }).join("")}</div>` : `<div class="card">${emptyState("No goals yet.", "add-goal", "+ Add goal")}</div>`);
+    const tot = G.reduce((a, g) => a + conv(g.target, g.currency), 0), have = G.reduce((a, g) => a + conv(Math.min(g.saved, g.target), g.currency), 0);
+    const monthly = G.reduce((a, g) => a + conv(g.required_monthly || 0, g.currency), 0), ok = G.filter((g) => goalStatus(g).cls === "up").length;
+    const unlinked = state.data.assets.filter((a) => !a.goal_id).length + state.data.holdings.filter((h) => !h.goal_id).length;
+    return pageHeadWith("Goals", "Each goal is funded by the assets you link to it plus anything saved separately. Linked assets count at today's value.", `<button class="btn primary" data-act="add-goal">${ic("plus")} New goal</button>`) +
+      (G.length ? `<div class="gk-sum">
+          <div><small>Goals</small><b>${G.length}</b><span class="muted">${ok} on track or reached</span></div>
+          <div><small>Funded</small><b>${fmt(have, state.cur, { compact: true })}</b><span class="muted">of ${fmt(tot, state.cur, { compact: true })} · ${tot ? Math.round((have / tot) * 100) : 0}%</span></div>
+          <div><small>Invest per month</small><b>${fmt(monthly, state.cur, { compact: true })}</b><span class="muted">across all goals</span></div>
+          <div><small>Not linked to a goal</small><b>${unlinked}</b><span class="muted">asset${unlinked === 1 ? "" : "s"} and holdings</span></div></div>
+        <div class="dgrid" style="margin-top:0">${G.map((g, i) => goalCard(g, S[i % S.length])).join("")}</div>`
+        : `<div class="card">${emptyState("No goals yet. Add one, such as a house, your children's education or retirement, then link the assets you are saving for it.", "add-goal", "+ Add goal")}</div>`);
   },
 };
 
-VIEWS.goals.after = () => $$("[data-golink]").forEach((b) => b.addEventListener("click", () => openGoalLinks(b.dataset.golink)));
+VIEWS.goals.after = () => {
+  const focus = new URLSearchParams(location.hash.split("?")[1] || "").get("g"), card = focus && document.getElementById(`goal-${focus}`);
+  if (card) { card.scrollIntoView({ behavior: "smooth", block: "center" }); card.classList.add("gk-focus"); setTimeout(() => card.classList.remove("gk-focus"), 1800); }
+  $$("[data-golink]").forEach((b) => b.addEventListener("click", () => openGoalLinks(b.dataset.golink)));
+  $$(".gk-toggle").forEach((b) => b.addEventListener("click", () => {
+    const more = b.previousElementSibling, open = more.hidden;
+    more.hidden = !open;
+    b.textContent = open ? "Show fewer" : `Show all ${b.dataset.n}`;
+  }));
+};
 
 // checklist of every asset and holding, grouped by class; ticked = counts toward the goal (gid may be null for a goal not yet created)
 function goalLinkPicker(gid) {

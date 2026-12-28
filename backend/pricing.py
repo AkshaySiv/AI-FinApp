@@ -218,8 +218,42 @@ def crypto_quote(sym: str) -> dict | None:
     return {"price": price, "prev": prev, "ccy": vs.upper(), "name": f"{cid.replace('-', ' ').title()} ({base})"}
 
 
+_AMFI = {"at": 0.0, "navs": {}}  # AMFI's full NAV file, parsed: scheme code -> quote
+_AMFI_LOCK = threading.Lock()
+_MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+
+
+def amfi_nav(code: str) -> dict:
+    """Fallback when mfapi.in is slow: AMFI publishes every scheme's latest NAV in one file (~1.5 MB)."""
+    with _AMFI_LOCK:  # several funds failing at once share one download
+        if time.time() - _AMFI["at"] > CACHE_TTL:
+            req = urllib.request.Request("https://portal.amfiindia.com/spages/NAVAll.txt", headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                text = r.read().decode("utf-8", "replace")
+            navs = {}
+            for line in text.splitlines():
+                f = line.split(";")
+                if len(f) < 6 or not f[0].strip().isdigit():
+                    continue
+                try:
+                    dd, mon, yy = f[-1].strip().split("-")
+                    navs[f[0].strip()] = {"price": float(f[-2]), "prev": None, "ccy": "INR",
+                                          "name": " - ".join(x.strip() for x in f[3:-2] if x.strip()),
+                                          "nav_date": f"{yy}-{_MONTHS[mon.lower()[:3]]:02d}-{int(dd):02d}"}
+                except (ValueError, KeyError):
+                    continue  # NAV "N.A." or an odd date
+            _AMFI.update(at=time.time(), navs=navs)
+    q = _AMFI["navs"].get(str(code).strip())
+    if not q:
+        raise ValueError("scheme code not found")
+    return q
+
+
 def mf_nav(code: str) -> dict:
-    j = http_json(f"https://api.mfapi.in/mf/{urllib.parse.quote(str(code).strip())}/latest")
+    try:
+        j = http_json(f"https://api.mfapi.in/mf/{urllib.parse.quote(str(code).strip())}/latest", timeout=15)
+    except Exception:  # mfapi.in times out now and then: go to AMFI directly
+        return amfi_nav(code)
     data = j.get("data") or []
     if not data:
         raise ValueError("scheme code not found")

@@ -529,10 +529,26 @@ function valuationInfo(a) {
     const price = a.live_price != null ? ` @ ${a.live_ccy} ${numf(a.live_price, a.live_price < 10 ? 4 : 2)}` : "";
     return `<span class="tag live">● ${lbl}</span> <span class="sec" style="font-size:12.5px">${esc(a.symbol || "")}</span><div class="muted" style="font-size:11.5px">${unitTxt}${price}${a.price_updated ? " · " + ago(a.price_updated) : a.live_price == null && !a.price_error ? " · waiting for first fetch" : ""}</div>${err}`;
   }
+  if (m === "nps") {
+    const src = `balance${a.as_of ? " as of " + fmtDate(a.as_of) : ""}`;
+    const contrib = +a.contrib_amount ? ` · ${fmt(a.contrib_amount, a.currency)}/month` : "";
+    return `<span class="tag">NPS</span><div class="muted" style="font-size:11.5px">${src}${contrib}</div><div style="font-size:11.5px">${npsLock(a)}</div>${err}`;
+  }
   if (m === "accrual" && PAYOUT_MONTHS[a.payout]) return `<span class="tag ok" data-nav-go="cashflow" style="cursor:pointer" title="See it on the Cash Flow calendar">◔ ${numf(a.rate)}% paid ${a.payout.replace("_", "-")}</span><div class="muted" style="font-size:11.5px">${fmt((a.principal * a.rate * PAYOUT_MONTHS[a.payout]) / 1200, a.currency)} ${PAYOUT_WORD[a.payout]}${a.maturity_date ? " · matures " + fmtDate(a.maturity_date) : ""}</div>`;
   if (m === "accrual") return `<span class="tag">↗ ${numf(a.rate)}% accrual</span><div class="muted" style="font-size:11.5px">since ${fmtDate(a.start_date)}${a.maturity_date ? " · matures " + fmtDate(a.maturity_date) : ""}</div>`;
   if (m === "appreciation") return `<span class="tag">${(a.growth_pct || 0) >= 0 ? "↗" : "↘"} ${numf(a.growth_pct)}%/yr</span><div class="muted" style="font-size:11.5px">from ${fmtDate(a.base_date)}</div>`;
   return `<span class="tag">Manual</span><div class="muted" style="font-size:11.5px">${a.as_of ? "as of " + fmtDate(a.as_of) : "updated " + fmtDate((a.updated || "").slice(0, 10))}</div>`;
+}
+
+// NPS opens at 60: before that it's locked; after, up to 60% can come out as cash and the rest buys an annuity
+function npsLock(a) {
+  const mem = state.data.members.find((x) => x.id === a.owner);
+  if (!mem) return `<span class="muted">Set an owner to see the age-60 lock-in</span>`;
+  if (!mem.dob) return `<button type="button" class="btn sm ghost" data-edit="members:${mem.id}" style="padding:0;color:var(--accent)">Add ${esc(mem.name)}'s date of birth for the age-60 lock-in ›</button>`;
+  const open = addMonthsIso(mem.dob, 720), left = monthsBetweenIso(isoDate(new Date()), open);
+  if (left > 0) return `<span style="color:var(--warning)">🔒 Locked until ${fmtDate(open)} · ${left >= 12 ? Math.floor(left / 12) + " yr" + (left >= 24 ? "s" : "") + (left % 12 ? " " + (left % 12) + " mo" : "") : left + " mo"} left</span>`;
+  const v = a.calc_value || 0;
+  return `<span class="up">Unlocked · up to ${fmt(v * 0.6, a.currency, { compact: true })} as cash, ${fmt(v * 0.4, a.currency, { compact: true })} to annuity</span>`;
 }
 
 // ---------- Stocks (per market)
@@ -828,7 +844,7 @@ const defOwner = () => (state.who !== "family" ? state.who : state.data.members[
 
 const FORMS = {
   assets: () => {
-    const M = ["market"], NAV = ["nav"], ACC = ["accrual"], APP = ["appreciation"], MAN = ["manual"];
+    const M = ["market"], NAV = ["nav"], ACC = ["accrual"], APP = ["appreciation"], MAN = ["manual"], NPS = ["nps"];
     return [
       ["name", "Name", "text", { req: true, ph: "e.g. SBI FD, 22K gold jewellery, Parag Parikh Flexi Cap", full: true }],
       ["asset_class", "Asset class", "select", { opts: Object.entries(state.meta.asset_classes).filter(([k]) => !k.startsWith("stocks_")) }],
@@ -836,7 +852,7 @@ const FORMS = {
       ["owner", "Owner", "select", { opts: ownerOpts(), def: defOwner() }],
       ["currency", "Currency", "select", { opts: curOpts(), def: state.cur }],
       // manual
-      ["value", "Current value", "number", { show: MAN, creq: true }],
+      ["value", "Current value", "number", { show: [...MAN, ...NPS], creq: true, hint: "NPS: total balance from your statement" }],
       // market
       ["symbol", "Symbol", "text", { show: M, creq: true, ph: "XAU, XAG, BTC-USD, VOO …", check: "market",
         hint: "Gold: XAU (per gram) · Silver: XAG · Crypto: BTC, ETH, SOL … · or any Yahoo Finance ticker. Click Check to confirm." }],
@@ -845,6 +861,11 @@ const FORMS = {
       ["premium_pct", "Premium / discount %", "number", { show: M, step: "0.1", hint: "e.g. +9 for Indian retail gold (duty + GST)" }],
       // nav
       ["nav_symbol", "AMFI scheme code", "text", { show: NAV, creq: true, check: "nav", mfsearch: true, ph: "e.g. 122639" }],
+      // nps
+      ["as_of", "Balance as of", "date", { show: NPS, hint: "Statement date. Contributions paid after it are added on top until you update the balance." }],
+      ["contrib_amount", "Monthly contribution", "number", { show: NPS, hint: "Shows on Bills every month until age 60" }],
+      ["contrib_day", "Paid on day of month", "number", { show: NPS, step: "1", def: 1 }],
+      ["contrib_autopay", "Contribution paid automatically?", "select", { show: NPS, opts: [["0", "No, I tick each one as paid"], ["1", "Yes, auto-debit / standing instruction"]], def: "0" }],
       // accrual
       ["principal", "Principal / balance", "number", { show: ACC, creq: true, hint: "Amount deposited, or EPF/PPF balance as of the start date" }],
       ["rate", "Interest rate (% p.a.)", "number", { show: ACC, creq: true, step: "0.01", hint: "EPF 8.25 · PPF 7.1 · check your FD receipt" }],
@@ -915,6 +936,7 @@ const FORMS = {
   ],
   members: () => [
     ["name", "Name", "text", { req: true, full: true }],
+    ["dob", "Date of birth (optional)", "date", { hint: "Used for the NPS age-60 lock-in" }],
     ["color", "Colour", "select", { opts: [["#3987e5", "Blue"], ["#d95926", "Orange"], ["#199e70", "Aqua"], ["#c98500", "Yellow"], ["#d55181", "Magenta"], ["#9085e9", "Violet"]] }],
   ],
 };
@@ -929,7 +951,7 @@ function fieldHtml([k, label, type, o = {}], item) {
   else input = `<input ${common} type="${type}" ${type === "number" ? `step="${o.step || "any"}"` : ""} value="${esc(v)}" placeholder="${esc(o.ph || "")}">`;
   if (o.check) input = `<div style="display:flex;gap:6px">${input}<button type="button" class="btn sm" data-check="${o.check}" data-for="${k}">Check</button></div><div class="hint check-out" data-out="${k}"></div>`;
   const search = o.mfsearch ? `<input class="ctl" id="mf-q" placeholder="🔍 Search fund name, e.g. parag parikh flexi direct growth" style="margin-bottom:6px"><div id="mf-results" class="mf-results"></div>` : "";
-  return `<div class="field ${o.full || o.mfsearch ? "full" : ""}" ${o.show ? `data-show="${o.show.join(",")}"` : ""} ${o.creq ? "data-creq" : ""}><label>${label}</label>${search}${input}${o.hint ? `<div class="hint">${o.hint}</div>` : ""}</div>`;
+  return `<div class="field ${o.full || o.mfsearch ? "full" : ""}" ${o.show ? `data-show="${o.show.join(",")}"` : ""} ${o.creq ? `data-creq="${o.creq === true ? "" : o.creq.join(",")}"` : ""}><label>${label}</label>${search}${input}${o.hint ? `<div class="hint">${o.hint}</div>` : ""}</div>`;
 }
 
 function openForm(coll, item = null, extra = {}) {
@@ -940,7 +962,8 @@ function openForm(coll, item = null, extra = {}) {
   openModal(`${item ? "Edit" : "Add"} ${noun}`, syncNote + `<form id="item-form" class="form-grid" data-market="${esc(mk || "")}">${fields.map((f) => fieldHtml(f, item)).join("")}</form>`, async () => {
     const form = $("#item-form");
     if (!form.reportValidity()) return false;
-    const missing = $$(".field[data-creq]", form).filter((f) => f.style.display !== "none" && !$("[name]", f)?.value?.trim());
+    const missing = $$(".field[data-creq]", form).filter((f) => f.style.display !== "none" && !$("[name]", f)?.value?.trim()
+      && (!f.dataset.creq || f.dataset.creq.split(",").includes(form.elements.method?.value)));
     if (missing.length) { toast(`Please fill: ${missing.map((f) => $("label", f).textContent).join(", ")}`, "error"); return false; }
     const body = Object.fromEntries(new FormData(form));
     const links = coll === "goals" ? pickedGoalLinks() : null;
@@ -1023,7 +1046,7 @@ function wireForm(coll, item) {
       if (!item) { method.value = state.meta.default_method[form.elements.asset_class.value] || "manual"; }
       if (form.elements.asset_class.value === "vehicle" && !item) form.elements.growth_pct.value = -15;
       if (form.elements.asset_class.value === "real_estate" && !item) form.elements.growth_pct.value = 5;
-      if (form.elements.asset_class.value === "retirement" && !item) form.elements.compounding.value = "1";
+      if (form.elements.asset_class.value === "retirement" && !item) form.elements.compounding.value = "1";  // EPF / PPF; pick "NPS" under How is it valued? for NPS
       toggle();
     });
     if (!item) form.elements.asset_class.dispatchEvent(new Event("change")); else toggle();

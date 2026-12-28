@@ -54,13 +54,14 @@ app = FastAPI(title="Family Wealth", docs_url=None, redoc_url=None, openapi_url=
 # ---------------------------------------------------------------- schemas
 S, N, I = "str", "num", "int"
 SCHEMAS = {
-    "members": {"name": S, "color": S},
+    "members": {"name": S, "color": S, "dob": S},
     "assets": {"name": S, "asset_class": S, "owner": S, "currency": S, "value": N, "invested": N,
                "institution": S, "goal_id": S, "notes": S, "as_of": S,
                "method": S, "units": N, "symbol": S, "purity": N, "premium_pct": N,
                "principal": N, "rate": N, "start_date": S, "maturity_date": S, "compounding": I,
                "payout": S, "tenure_y": I, "tenure_m": I,
-               "base_value": N, "base_date": S, "growth_pct": N},
+               "base_value": N, "base_date": S, "growth_pct": N,
+               "contrib_amount": N, "contrib_day": I, "contrib_autopay": I},
     "holdings": {"market": S, "exchange": S, "symbol": S, "name": S, "qty": N, "avg_cost": N, "price": N,
                  "currency": S, "owner": S, "sector": S, "quote_symbol": S, "goal_id": S, "notes": S},
     "loans": {"name": S, "loan_type": S, "lender": S, "owner": S, "currency": S, "principal": N, "rate": N,
@@ -107,6 +108,13 @@ def clean(coll: str, payload: dict) -> dict:
     if coll == "assets" and out.get("asset_class") == "crypto" and out.get("method") == "market" and out.get("symbol"):
         sym = out["symbol"].strip().upper()
         out["symbol"] = sym if "-" in sym else f"{sym}-USD"  # bare "BTC" on Yahoo is an ETF, not Bitcoin
+    if coll == "members" and out.get("dob") and not F.parse_date(out["dob"]):
+        out["dob"] = ""
+    if coll == "assets":
+        if out.get("asset_class") == "nps":
+            out["asset_class"] = "retirement"  # NPS is valued its own way but belongs with EPF / PPF
+        if out.get("contrib_day") is not None:
+            out["contrib_day"] = min(max(out["contrib_day"], 1), 28)  # every month has these days
     if coll == "assets" and "payout" in out and out["payout"] not in F.PAYOUTS:
         out["payout"] = ""  # anything unknown means interest stays in the deposit until maturity
     if coll == "transactions":
@@ -413,6 +421,12 @@ def unlock(body: dict = Body(...)):
     FAILED["count"] = 0
     for ln in vault.data.get("loans", []):  # EMI tracking starts now: past EMIs are never reported overdue
         ln.setdefault("track_from", datetime.now().date().isoformat())
+    for a in vault.data.get("assets", []):  # NPS was briefly its own class; it lives under Retirement
+        if a.get("asset_class") == "nps":
+            a["asset_class"] = "retirement"
+        if a.get("method") == "nps":  # NPS is no longer priced online
+            for k in ("nps_navs", "nps_e", "nps_e_units", "nps_c", "nps_c_units", "nps_g", "nps_g_units", "price_error"):
+                a.pop(k, None)
     persist()  # records today's snapshot
     STATE["last_refresh"] = 0.0
     STATE["last_broker_sync"] = 0.0
@@ -878,6 +892,50 @@ def undo_emi(lid: str):
         return ln
 
 
+def _nps(aid: str) -> dict:
+    a = next((x for x in vault.data.get("assets", []) if x["id"] == aid and x.get("method") == "nps"), None)
+    if not a:
+        raise HTTPException(404, "not found")
+    return a
+
+
+@app.post("/api/assets/{aid}/contribute")
+def pay_contribution(aid: str, body: dict = Body(default={})):
+    """Mark the oldest unpaid NPS contribution as paid."""
+    with vault.lock:
+        a = _nps(aid)
+        due = F.nps_due(a, F.nps_unlock_date(a, vault.data.get("members", [])))
+        if not due:
+            raise HTTPException(400, "No contribution is waiting to be paid")
+        paid_on = body.get("date") if F.parse_date(body.get("date")) else datetime.now().date().isoformat()
+        amount = abs(F.num(body.get("amount"), due["amount"]))
+        pay = {"due": due["date"], "date": paid_on, "amount": amount}
+        if body.get("add_txn") and amount > 0:
+            t = {"date": paid_on, "description": f"{a.get('name', 'NPS')} contribution", "amount": amount, "direction": "out",
+                 "category": "investment", "currency": a.get("currency"), "owner": a.get("owner", "joint"), "account": "",
+                 "id": uuid.uuid4().hex[:10], "source": "nps", "asset_id": aid}
+            t["fp"] = ST.fingerprint(t["date"], amount, "out", t["description"])
+            vault.data.setdefault("transactions", []).append(t)
+            pay["txn_id"] = t["id"]
+        a.setdefault("contributions", []).append(pay)
+        a["contributions"] = a["contributions"][-600:]
+        persist()
+        return a
+
+
+@app.post("/api/assets/{aid}/undo")
+def undo_contribution(aid: str):
+    with vault.lock:
+        a = _nps(aid)
+        if not a.get("contributions"):
+            raise HTTPException(400, "Nothing to undo")
+        pay = a["contributions"].pop()
+        if pay.get("txn_id"):
+            vault.data["transactions"] = [t for t in vault.data.get("transactions", []) if t["id"] != pay["txn_id"]]
+        persist()
+        return a
+
+
 def _bill(bid: str) -> dict:
     b = next((x for x in vault.data.get("bills", []) if x["id"] == bid), None)
     if not b:
@@ -934,7 +992,7 @@ async def create_item(coll: str, req: Request):
         raise HTTPException(404, "unknown collection")
     item = clean(coll, await req.json())
     item["id"] = uuid.uuid4().hex[:10]
-    if coll == "loans":
+    if coll == "loans" or item.get("method") == "nps":  # dues start from today: history never shows as overdue
         item["track_from"] = datetime.now().date().isoformat()
     if coll == "transactions":
         if not item.get("category"):  # "Auto": guess from the description, using categories the user taught
@@ -990,6 +1048,8 @@ async def update_item(coll: str, iid: str, req: Request):
                         it.pop(k, None)
                 if coll == "transactions" and patch.get("category") and patch["category"] != it.get("category"):
                     learn_category(it.get("description", ""), patch["category"], it["id"])
+                if coll == "assets" and patch.get("method") == "nps" and not it.get("track_from"):
+                    it["track_from"] = datetime.now().date().isoformat()
                 if coll == "bills" and patch.get("due_date") and patch["due_date"] != it.get("due_date"):
                     it["status"] = ""  # a new due date brings a finished one-off bill back
                 it.update(patch)

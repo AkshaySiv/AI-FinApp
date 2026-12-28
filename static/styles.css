@@ -396,6 +396,7 @@ button.alloc-row:hover { background: var(--surface-2); }
 .donut-box .mid { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; }
 .dleg { display: flex; flex-direction: column; gap: 11px; }
 .dleg div { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.dleg div[hidden] { display: none; }
 .dleg i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 .dleg b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
 .dleg span { color: var(--text-muted); min-width: 40px; text-align: right; }
@@ -493,3 +494,38 @@ label.gl-row input[type=checkbox] { width: 16px; height: 16px; margin: 0; }
 .gl-bar { flex-wrap: wrap; } .gl-bar .ctl { flex: 1 1 220px; }
 .dleg b { white-space: nowrap; } .dleg div { min-width: 0; }
 .btn.danger#modal-save { background: var(--critical); border-color: transparent; color: #fff; }
+
+/* goals: funding bar, linked asset list, summary strip */
+.gk-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.gk-sum > div { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.gk-sum small { color: var(--text-muted); font-size: 12px; }
+.gk-sum b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.gk-sum span { font-size: 12px; }
+.gk-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--surface-2); margin: 18px 0 8px; }
+.gk-bar span { height: 100%; }
+.gk-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--text-muted); }
+.gk-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.gk-legend b { color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+.gk-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.gk-legend i.gap { background: var(--surface-2); border: 1px solid var(--border); }
+.gk-sec { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.gk-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; color: var(--text-muted); margin-bottom: 4px; }
+.gk-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; min-width: 0; }
+.gk-row + .gk-row, .gk-more .gk-row:first-child { border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.gk-row .grow { min-width: 0; display: flex; flex-direction: column; }
+.gk-row .grow b { font-weight: 560; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gk-row small { color: var(--text-muted); font-size: 11.5px; }
+.gk-num { text-align: right; display: flex; flex-direction: column; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gk-num b { font-size: 13.5px; }
+.gk-empty { font-size: 13px; color: var(--text-muted); padding: 6px 0 2px; line-height: 1.5; }
+.gk-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+@media (max-width: 640px) { .gk-foot { flex-direction: column; align-items: flex-start; } .gk-foot > span:last-child { text-align: left !important; } }
+.gk-need { display: inline-block; margin-top: 6px; font-size: 11.5px; padding: 2px 9px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gk-need:not(.up) { background: var(--accent-soft); color: var(--accent); }
+.gk-need.behind { background: color-mix(in srgb, var(--warning) 14%, transparent); color: var(--warning); }
+.gp-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.gp-tile { display: flex; align-items: center; gap: 16px; min-width: 0; padding: 10px; margin: -10px; border-radius: 14px; color: inherit; text-decoration: none; transition: background .15s; }
+.gp-tile:hover, .gp-tile:focus-visible { background: var(--surface-2); }
+.gp-bar { display: flex; height: 5px; border-radius: 3px; overflow: hidden; background: var(--surface-2); margin: 6px 0 5px; max-width: 180px; }
+.gp-bar span { height: 100%; }
+.gk-focus { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow .4s; }
