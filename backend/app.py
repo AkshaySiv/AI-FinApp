@@ -28,6 +28,7 @@ from . import finance as F
 from . import pricing as P
 from . import brokers as B
 from . import insights as INS
+from . import payoff as PO
 from . import ai as AI
 from . import statements as ST
 from fastapi.responses import StreamingResponse
@@ -66,7 +67,7 @@ SCHEMAS = {
                  "currency": S, "owner": S, "sector": S, "quote_symbol": S, "goal_id": S, "notes": S},
     "loans": {"name": S, "loan_type": S, "lender": S, "owner": S, "currency": S, "principal": N, "rate": N,
               "tenure_months": I, "start_date": S, "emi_override": N, "outstanding_override": N,
-              "prepaid": N, "emi_autopay": I, "notes": S},
+              "prepaid": N, "emi_autopay": I, "rate_type": S, "prepay_charge_pct": N, "notes": S},
     "goals": {"name": S, "owner": S, "currency": S, "target": N, "target_date": S, "current_saved": N,
               "expected_return": N, "priority": S, "notes": S},
     "transactions": {"date": S, "description": S, "amount": N, "direction": S, "category": S, "currency": S,
@@ -117,6 +118,8 @@ def clean(coll: str, payload: dict) -> dict:
             out["contrib_day"] = min(max(out["contrib_day"], 1), 28)  # every month has these days
     if coll == "assets" and "payout" in out and out["payout"] not in F.PAYOUTS:
         out["payout"] = ""  # anything unknown means interest stays in the deposit until maturity
+    if coll == "loans" and "rate_type" in out and out["rate_type"] not in ("floating", "fixed"):
+        out["rate_type"] = ""
     if coll == "transactions":
         if "direction" in out and out["direction"] not in ("in", "out"):
             out["direction"] = "out"
@@ -853,6 +856,41 @@ def _loan(lid: str) -> dict:
     if not ln:
         raise HTTPException(404, "not found")
     return ln
+
+
+@app.post("/api/loans/plan")
+def loan_plan(body: dict = Body(default={})):
+    """The payoff plan across the whole portfolio, for the family or one member (`who`).
+    `opts` switches sources on or off; missing keys use the AI plan."""
+    opts = body.get("opts") if isinstance(body.get("opts"), dict) else {}
+    with vault.lock:
+        return PO.plan(vault.data, _cur(body.get("currency")), opts, str(body.get("who") or "family"))
+
+
+@app.post("/api/loans/{lid}/prepay")
+def prepay_loan(lid: str, body: dict = Body(default={})):
+    """Record a part-prepayment. The schedule then ends sooner (mode "tenure") or keeps its end date with a lower EMI ("emi")."""
+    amount = abs(F.num(body.get("amount")))
+    if amount <= 0:
+        raise HTTPException(400, "Enter the amount you prepaid")
+    paid_on = body.get("date") if F.parse_date(body.get("date")) else datetime.now().date().isoformat()
+    with vault.lock:
+        ln = _loan(lid)
+        ln.setdefault("prepayments", []).append({"date": paid_on, "amount": amount, "mode": "emi" if body.get("mode") == "emi" else "tenure"})
+        ln["prepayments"] = ln["prepayments"][-200:]
+        persist()
+        return ln
+
+
+@app.post("/api/loans/{lid}/prepay/undo")
+def undo_prepay(lid: str):
+    with vault.lock:
+        ln = _loan(lid)
+        if not ln.get("prepayments"):
+            raise HTTPException(400, "No prepayment to undo")
+        ln["prepayments"].pop()
+        persist()
+        return ln
 
 
 @app.post("/api/loans/{lid}/pay")

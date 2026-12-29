@@ -1,6 +1,6 @@
 /* Family Wealth — front-end (vanilla JS, no external network calls). */
 "use strict";
-const APP_VERSION = "1.34";
+const APP_VERSION = "1.36";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -913,12 +913,14 @@ const FORMS = {
     ["owner", "Borrower", "select", { opts: ownerOpts(), def: defOwner() }],
     ["currency", "Currency", "select", { opts: curOpts(), def: state.cur }],
     ["principal", "Loan amount (principal)", "number", { req: true }],
-    ["rate", "Interest rate (% p.a.)", "number", { step: "0.01", def: 0 }],
+    ["rate", "Interest rate (% p.a.)", "number", { step: "0.01", def: 0, hint: "Rate changed? Enter the new rate and the actual outstanding from your statement" }],
+    ["rate_type", "Rate type", "select", { opts: [["", "Not sure"], ["floating", "Floating (moves with the market)"], ["fixed", "Fixed"]], def: "" }],
+    ["prepay_charge_pct", "Prepayment charge (%)", "number", { step: "0.1", hint: "Fee for paying early, as % of the amount. Floating-rate home loans in India: 0" }],
     ["tenure_months", "Tenure (months)", "number", { hint: "20 years = 240", def: 0 }],
     ["start_date", "First EMI date", "date", { req: true }],
     ["emi_override", "EMI amount (optional)", "number", { hint: "Leave blank to auto-calculate" }],
     ["outstanding_override", "Actual outstanding (optional)", "number", { hint: "From your bank statement — overrides the schedule" }],
-    ["prepaid", "Total prepayments made", "number", { hint: "Reduces computed outstanding" }],
+    ["prepaid", "Earlier prepayments (total)", "number", { hint: "Lump sum made before you tracked them here. Log new ones with Log prepayment" }],
     ["emi_autopay", "EMI paid automatically?", "select", { opts: [["0", "No, I tick each EMI as paid"], ["1", "Yes, autopay / standing instruction"]], def: "0",
       hint: "Ticked EMIs show as overdue on Bills & Renewals if their date passes unpaid" }],
     ["notes", "Notes", "textarea", { full: true }],

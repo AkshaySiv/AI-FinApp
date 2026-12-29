@@ -376,7 +376,6 @@ def parse_loan(text: str, cur: str) -> dict | None:
 
 
 # ================================================================ closing a loan faster
-_PREPAY = re.compile(r"\b(prepay\w*|pre-pay\w*|part[- ]?pay\w*|foreclos\w*|close|clear|pay (?:it )?off|faster|early|sooner|reduce (?:the |my )?(?:emi|tenure|loan)|maturing|matures?)\b", re.I)
 
 
 def simulate(P: float, rate: float, emi: float, extra: float = 0.0, lumps: dict | None = None,
@@ -565,21 +564,9 @@ def build_context(data: dict, cur: str, loan: dict | None = None, ask: str = "")
     if not s["goals"]:
         L.append("(none)")
     L += ["", "== AUTOMATED FINDINGS (computed by the app) =="] + [f"- [{f['level']}] {f['title']}. {f['detail']}" for f in fnd]
-    if ask and _PREPAY.search(ask) and s["loans"] and not loan:
-        surplus = ratios.get("surplus") if cf["set"] else None
-        spare = max(ratios.get("liquid", 0) - 6 * (cf["expenses"] + t["monthly_emi"]), 0.0) if cf["set"] else 0.0
-        L += ["", "== WAYS TO CLOSE EXISTING LOANS FASTER (computed by the app — use these numbers, do not recompute) =="]
-        for l in s["loans"]:
-            if not l["active"] or not l["emis_left"]:
-                continue
-            c = l.get("currency")
-            mc = lambda x, c=c: _money(x, c)
-            plan = prepay_plan(data, l["outstanding"], F.num(l.get("rate")), l["emis_left"], l["emi"], c,
-                               F.convert(surplus, cur, c, fx) if surplus else None, F.convert(spare, cur, c, fx), mc)
-            L.append(f"- {l.get('name')} ({c}), outstanding {mc(l['outstanding'])}, EMI {mc(l['emi'])}:")
-            L += [f"  - {x}" for x in prepay_text(plan, c, F.num(l.get("rate")), cf["expected_return"], mc)]
-        L.append("Recommend the best option for this household, explain the trade-off between lower EMI and earlier "
-                 "closure, and keep at least six months of expenses as an emergency fund before any prepayment.")
+    if s["loans"] and not loan:
+        from . import payoff  # imported here: payoff builds on this module
+        L += payoff.context_lines(data, cur)
     if loan:
         k = loan_check(data, loan)
         c = k["currency"]

@@ -136,7 +136,15 @@ def amortization(loan: dict) -> list[dict]:
     emi = num(loan.get("emi_override")) or emi_amount(P, rate, n)
     r = rate / 1200.0
     bal, rows = P, []
+    pre = sorted((d, num(p.get("amount")), p.get("mode")) for p in loan.get("prepayments") or []
+                 if (d := parse_date(p.get("date"))) and num(p.get("amount")) > 0)
     for k in range(1, n + 1):
+        due = add_months(start, k - 1)
+        while pre and pre[0][0] < due:  # a prepayment lands before this EMI: shorter loan, or same end date with a lower EMI
+            _, amt, mode = pre.pop(0)
+            bal = max(bal - amt, 0.0)
+            if mode == "emi" and bal > 0.005:
+                emi = emi_amount(bal, rate, n - k + 1)
         if bal <= 0.005:
             break
         interest = bal * r
@@ -144,7 +152,7 @@ def amortization(loan: dict) -> list[dict]:
         if k == n:  # final installment clears rounding
             principal_part = bal
         bal = max(bal - principal_part, 0.0)
-        rows.append({"n": k, "date": add_months(start, k - 1).isoformat(), "emi": round(principal_part + interest, 2),
+        rows.append({"n": k, "date": due.isoformat(), "emi": round(principal_part + interest, 2), "emi_full": round(emi, 2),
                      "interest": round(interest, 2), "principal": round(principal_part, 2), "balance": round(bal, 2)})
         if emi <= interest and k > 1200:
             break
@@ -164,13 +172,16 @@ def loan_status(loan: dict, today: date | None = None) -> dict:
     sched = amortization(loan)
     start = parse_date(loan.get("start_date")) or today
     paid = [r for r in sched if parse_date(r["date"]) <= today]
-    emi = num(loan.get("emi_override")) or (sched[0]["emi"] if sched else 0.0)
+    nxt = next((r for r in sched if parse_date(r["date"]) > today), None)
+    emi = num(loan.get("emi_override")) or ((nxt or sched[-1])["emi_full"] if sched else 0.0)
     if loan.get("loan_type") == "credit_card" and not sched:
         emi = num(loan.get("emi_override"))
     sched_outstanding = paid[-1]["balance"] if paid else num(loan.get("principal"))
+    since = paid[-1]["date"] if paid else ""  # prepaid after the last EMI: the schedule only shows it from the next EMI on
+    sched_outstanding -= sum(num(p.get("amount")) for p in loan.get("prepayments") or []
+                             if since < str(p.get("date") or "")[:10] <= today.isoformat())
     override = loan.get("outstanding_override")
     outstanding = num(override) if override not in (None, "") else max(sched_outstanding - num(loan.get("prepaid")), 0.0)
-    nxt = next((r for r in sched if parse_date(r["date"]) > today), None)
     total_interest = sum(r["interest"] for r in sched)
     interest_paid = sum(r["interest"] for r in paid)
     principal = num(loan.get("principal"))
