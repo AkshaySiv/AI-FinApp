@@ -25,6 +25,7 @@ If your money is spread across countries, banks, brokers and family members, you
 - 💡 **See the whole picture**: One net-worth number for the family, plus each person's share, across every asset class and currency.
 - ⏱ **Stop updating spreadsheets**: Stock prices, mutual fund NAVs, gold, crypto, FD interest and property growth are all valued automatically.
 - 🧭 **Know if you're on track**: Every goal shows its progress and the exact monthly amount needed to get there.
+- 🏁 **Get out of debt sooner**: The AI checks everything you own and shows the safest, fastest way to pay off your loans, with dates.
 - 🔔 **Never miss a payment**: Credit card bills, school fees, rent cheques, insurance premiums, EMIs and visa renewals in one calendar.
 - 🛡 **Keep it private**: One encrypted file on your Mac. No account, no cloud, no tracking.
 
@@ -52,10 +53,19 @@ NSE/BSE, NASDAQ/NYSE/ETFs and DFM/ADX holdings in one portfolio: average cost, l
 
 ![Stocks](docs/screenshots/equity.png)
 
-### 🏠 Loans and EMIs, fully understood
-Outstanding balance from the real amortisation schedule, EMIs paid and left, next due date and interest still to pay. The **what-if EMI calculator** shows what a new loan would cost before you sign.
+### 🏠 Loans and EMIs, with a plan to be debt-free
+See what you owe, what it costs each month and the interest still to pay, with every loan ranked from most to least expensive. Each loan gets clear advice: **Pay down first** if it costs more than your safe money earns, or **Let it run** if it doesn't.
 
-![Loans & EMI](docs/screenshots/loans.png)
+The **AI review** then checks everything you own against your costliest loan and turns it into a dated plan:
+- **Uses** money that earns less than the loan costs: fixed deposits as they mature, cash above your emergency fund, part of your monthly surplus, and EMIs freed when another loan closes.
+- **Suggests** selling stocks that have trailed their index over the past year, and reminds you about capital-gains tax.
+- **Never touches** money set aside for goals, retirement savings (EPF, PPF, NPS) or your 6-month emergency fund.
+
+![Loans & EMI overview](docs/screenshots/loans.png)
+
+The **Payoff plan** lets you switch each source on or off, choose a shorter loan or a lower EMI after each prepayment, and see the result change straight away, with safety checks and a step-by-step timeline. Pick a family member at the top to see only their loans and their share of joint ones, planned against their own income and assets.
+
+<p align="center"><img src="docs/screenshots/loans-plan.png" alt="Payoff plan" width="85%"></p>
 
 ### 🎯 Goals that tell you what to do next
 Kids' education, retirement, an emergency fund, a family holiday. Link real assets to each goal and it shows how far along you are, what today's money grows to, and **how much to invest each month** to get there.
@@ -73,7 +83,7 @@ Recurring bills with reminders and auto-debit tracking, alongside loan EMIs. Imp
 </table>
 
 ### ✨ Insights and a private AI advisor
-**Insights** checks your household's health: emergency cover, EMI burden, savings rate, concentration and goal funding. It also scores each stock against its index over the past year. The **AI Advisor** answers questions like *"Are we on track for our goals?"* or *"Can we afford this loan?"* from your real numbers. It runs on your Mac through [Ollama](https://ollama.com), so nothing is sent to the internet.
+**Insights** checks your household's health: emergency cover, EMI burden, savings rate, concentration and goal funding. It also scores each stock against its index over the past year. The **AI Advisor** answers questions like *"Are we on track for our goals?"* or *"Can we afford this loan?"* from your real numbers. On the Loans page, **Ask AI** opens a side panel for questions like *"Which loan should I pay off first?"* It runs on your Mac through [Ollama](https://ollama.com), so nothing is sent to the internet.
 
 <table>
 <tr>
@@ -125,7 +135,7 @@ To stop the app, press `Ctrl+C` in the Terminal window. Stopping it also locks t
 | **Assets** | Cash, FDs, mutual funds, gold, property, EPF/PPF/NPS, bonds, crypto, insurance, vehicles; each one valued automatically (see below) |
 | **Stocks** | Indian, US and UAE holdings (NSE/BSE, NASDAQ/NYSE/ETF, DFM/ADX) and mutual funds: average cost, LTP, day change, P&L, weights, split by owner |
 | **Broker Sync** | Zerodha and Fyers holdings and mutual funds, synced automatically |
-| **Loans & EMI** | EMI and outstanding balance from the amortisation schedule, progress, next due date, interest left to pay, a full schedule with chart, and a what-if EMI calculator |
+| **Loans & EMI** | Overview with loan health and an AI plan; a **Payoff plan** built from your whole portfolio with safety checks and dated steps; per-loan details with a prepayment calculator, the full schedule and a log of prepayments |
 | **Goals** | Target, date, progress (savings plus any linked assets), and the monthly saving needed at your expected return |
 | **Cash flow** | Interest and payouts from deposits, month by month on a calendar |
 | **Budget** | Monthly limits per category, spending against them, and statement import (CSV, Excel, PDF) with automatic categories |
@@ -160,6 +170,7 @@ Every asset has a **"How is it valued?"** setting. It is filled in for you based
 ## Insights and the AI advisor
 
 - **Insights** scores every stock on its own market behaviour over the past year (return against the Nifty 50 or S&P 500, 200-day trend, distance from the 52-week high), not on your buy price. It also reports emergency cover, EMI burden, savings rate, concentration and goal funding. Price history comes from Yahoo Finance, fetched slowly once a day; UAE stocks have no index comparison.
+- **Payoff plan** (Loans & EMI page) works month by month across all your loans, in any of the three currencies. Spare money goes to the most expensive loan first, and each EMI freed by a closed loan moves to the next one. A loan is worth paying down when its rate is above what safe money earns: your best deposit rate in that currency, or 7% for INR, 4% for AED and 4.5% for USD. Expected returns are long-run defaults: about 11% for Indian equity and mutual funds, 10% for US stocks and 9% for UAE stocks.
 - **Loan check** (AI Advisor page) shows what a new loan does to your EMIs, monthly surplus and emergency cover, and compares borrowing with using your own funds.
 - **AI Advisor** answers questions from your real numbers. It runs on your Mac through [Ollama](https://ollama.com); nothing is sent to the internet. The app does the calculations and the model explains them.
 - **Set-up:** enter income and expenses under Settings → Cash flow. For the chat: `brew install ollama`, `ollama serve`, then `ollama pull llama3.1:8b` (use `llama3.2:3b` on 8 GB Macs, a larger model on 32 GB+).
@@ -202,7 +213,8 @@ For extra protection, turn on FileVault in System Settings → Privacy & Securit
 ## Tips
 
 - **Stock prices:** Indian tickers are fetched as `SYMBOL.NS` (or `.BO` for BSE), and UAE tickers as `SYMBOL.AE`. If a holding shows ⚠, set **Yahoo symbol override** on it.
-- **Loans:** enter the principal, rate, tenure and **first EMI date**. If your bank statement shows a different balance (prepayments, rate changes), enter it under **Actual outstanding**.
+- **Loans:** enter the principal, rate, tenure and **first EMI date**, plus the **rate type** (floating or fixed) and any **prepayment charge** so the advice is accurate.
+- **Prepayments:** use **Log prepayment** and say whether the lender kept the EMI (shorter loan) or lowered it. The balance, schedule and end date update from that date, and you can undo the last one. If the rate changes, edit the loan and enter the **Actual outstanding** from your statement.
 - **Credit cards:** choose type *Credit card*, set principal to 0, and enter the due amount as both *Actual outstanding* and *EMI*.
 - **Goals:** in any asset or holding, set **Earmarked for goal** so its value counts toward that goal.
 - **Net-worth trend:** one snapshot is saved per day whenever you open or edit the app, so the chart fills in over time.
@@ -220,12 +232,13 @@ FW_DATA_DIR=~/Documents/fw-vault ./run.sh    # store the vault somewhere else
 backend/app.py       API server, security checks, background refresh
 backend/pricing.py   price sources: Yahoo Finance, AMFI NAV, FX
 backend/insights.py  stock health, household findings, loan check, AI context
+backend/payoff.py    whole-portfolio loan review and payoff plan
 backend/ai.py        local Ollama client (loopback only)
 backend/brokers.py   Zerodha Kite Connect + Fyers API v3 login and holdings sync
 backend/vault.py     encryption (AES-256-GCM + scrypt), atomic saves, backups
 backend/finance.py   currency conversion, loan amortisation, goal maths, summaries
 backend/statements.py bank / card statement import (CSV, Excel, PDF) and categories
-static/              dashboard UI (vanilla JS + bundled Chart.js)
+static/              dashboard UI (vanilla JS + bundled Chart.js); loans.js is the Loans & EMI page
 ```
 
 ## Security and privacy
