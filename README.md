@@ -1,8 +1,107 @@
 # Family Wealth
 
-A private, local-only finance dashboard for you and your spouse: net worth, assets, Indian / US / UAE stocks, loans and EMIs, and goals. Every amount can be shown in AED, INR or USD.
+**Your family's entire financial life on one screen. Private, encrypted, and running only on your Mac.**
 
-## Start it on your Mac
+Net worth, stocks in three countries, mutual funds, gold, property, loans, bills, budgets and goals, for every member of the family, in AED, INR or USD. No sign-up, no cloud, no subscription. Your numbers never leave your computer.
+
+![Family Wealth dashboard](docs/screenshots/dashboard.png)
+
+<p align="center">
+  <b>🔒 AES-256 encrypted vault</b> &nbsp;·&nbsp; <b>🏠 100% local</b> &nbsp;·&nbsp; <b>🌍 AED · INR · USD</b> &nbsp;·&nbsp; <b>📈 Live prices</b> &nbsp;·&nbsp; <b>🤖 Private on-device AI</b>
+</p>
+
+---
+
+## Why Family Wealth?
+
+If your money is spread across countries, banks, brokers and family members, you probably know the problem:
+
+- Stocks in **Zerodha**, a few US shares, some **Emaar** on the DFM, mutual funds in India, an FD back home, gold in the locker, a home loan in rupees and a car loan in dirhams.
+- A spreadsheet that's always out of date, and a vague feeling about whether you're actually on track.
+- Finance apps that want your bank passwords and upload everything to someone else's server.
+
+**Family Wealth puts all of it in one place and keeps it current automatically, without your data ever leaving your Mac.**
+
+- 💡 **See the whole picture**: One net-worth number for the family, plus each person's share, across every asset class and currency.
+- ⏱ **Stop updating spreadsheets**: Stock prices, mutual fund NAVs, gold, crypto, FD interest and property growth are all valued automatically.
+- 🧭 **Know if you're on track**: Every goal shows its progress and the exact monthly amount needed to get there.
+- 🔔 **Never miss a payment**: Credit card bills, school fees, rent cheques, insurance premiums, EMIs and visa renewals in one calendar.
+- 🛡 **Keep it private**: One encrypted file on your Mac. No account, no cloud, no tracking.
+
+---
+
+## Highlights
+
+### 📊 A dashboard that answers "how are we doing?"
+Total net worth with its trend over time, allocation by asset class, liabilities, stock P&L, monthly EMIs and upcoming payments, all on one screen. Switch the whole app between **AED, INR and USD** with one click, or between the **whole family and one person**.
+
+<p align="center"><img src="docs/screenshots/dashboard-light.png" alt="Dashboard in light mode" width="85%"></p>
+
+### 👨‍👩‍👧 Built for families, not just individuals
+Every asset, stock, loan and goal has an owner: you, your spouse or *joint*. Joint items are split fairly, and each member gets their own net worth and dashboard.
+
+![Family view](docs/screenshots/family.png)
+
+### 🏦 Every asset, valued automatically
+Cash, FDs, mutual funds, gold, property, EPF/PPF/NPS, bonds, crypto, insurance and vehicles. Pick how each one is valued (live market price, official AMFI NAV, interest accrual, yearly growth or depreciation) and the app keeps it up to date. You also see where your money sits by currency.
+
+![Assets](docs/screenshots/assets.png)
+
+### 📈 Stocks across India, the US and the UAE
+NSE/BSE, NASDAQ/NYSE/ETFs and DFM/ADX holdings in one portfolio: average cost, live price, day change, P&L and weight, by market and by owner. Connect **Zerodha** or **Fyers** and your demat holdings and mutual funds sync on their own.
+
+![Stocks](docs/screenshots/equity.png)
+
+### 🏠 Loans and EMIs, fully understood
+Outstanding balance from the real amortisation schedule, EMIs paid and left, next due date and interest still to pay. The **what-if EMI calculator** shows what a new loan would cost before you sign.
+
+![Loans & EMI](docs/screenshots/loans.png)
+
+### 🎯 Goals that tell you what to do next
+Kids' education, retirement, an emergency fund, a family holiday. Link real assets to each goal and it shows how far along you are, what today's money grows to, and **how much to invest each month** to get there.
+
+![Goals](docs/screenshots/goals.png)
+
+### 🧾 Bills and budget, so nothing slips
+Recurring bills with reminders and auto-debit tracking, alongside loan EMIs. Import a **bank or card statement (CSV, Excel or PDF)** and spending is categorised for you. The app learns your merchants, skips duplicates and tracks every category against your monthly budget.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/bills.png" alt="Bills"></td>
+<td width="50%"><img src="docs/screenshots/budget.png" alt="Budget"></td>
+</tr>
+</table>
+
+### ✨ Insights and a private AI advisor
+**Insights** checks your household's health: emergency cover, EMI burden, savings rate, concentration and goal funding. It also scores each stock against its index over the past year. The **AI Advisor** answers questions like *"Are we on track for our goals?"* or *"Can we afford this loan?"* from your real numbers. It runs on your Mac through [Ollama](https://ollama.com), so nothing is sent to the internet.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/insights.png" alt="Insights"></td>
+<td width="50%"><img src="docs/screenshots/advisor.png" alt="AI Advisor"></td>
+</tr>
+</table>
+
+### 🔐 Private by design
+- Everything lives in **one AES-256-GCM encrypted file**, unlocked by a master password that is never stored.
+- The app listens on `127.0.0.1` only. Other devices on your network can't reach it.
+- Only ticker symbols and currency codes go out for price look-ups. Never your quantities, values or names.
+- Auto-lock, encrypted backups, and no third-party scripts, fonts or trackers.
+
+> Screenshots show a fictional demo family. Light and dark themes are both included.
+
+---
+
+## Who is it for?
+
+- **NRI and expat families** with money in India, the UAE and the US who want one honest number in their home currency.
+- **Couples** who want a shared view of their finances while still seeing what each person owns.
+- **Anyone who cares about privacy** and doesn't want to hand bank logins or portfolio data to a cloud service.
+- **Planners** who want to know, not guess, whether they're on track for education, retirement and big purchases.
+
+---
+
+## Getting started
 
 1. Unzip the folder somewhere permanent, e.g. `~/Applications/family-wealth`.
 2. Open **Terminal** in that folder and run:
@@ -21,17 +120,24 @@ To stop the app, press `Ctrl+C` in the Terminal window. Stopping it also locks t
 
 | Section | What it does |
 |---|---|
-| **Dashboard** | Net worth, assets, liabilities, monthly EMI, stock P&L, net-worth trend, allocation by asset class, currency exposure, family split, upcoming EMIs and goal progress |
+| **Dashboard** | Net worth and its trend, assets, liabilities, monthly EMI, stock P&L, allocation by asset class, upcoming payments and goal progress |
 | **Family** | Net worth per member, plus a link to each member's own dashboard |
 | **Assets** | Cash, FDs, mutual funds, gold, property, EPF/PPF/NPS, bonds, crypto, insurance, vehicles; each one valued automatically (see below) |
-| **Indian / US / UAE Stocks** | Holdings (NSE/BSE, NASDAQ/NYSE/ETF, DFM/ADX), average cost, LTP, day change, P&L, weights, split by owner, and price refresh |
+| **Stocks** | Indian, US and UAE holdings (NSE/BSE, NASDAQ/NYSE/ETF, DFM/ADX) and mutual funds: average cost, LTP, day change, P&L, weights, split by owner |
+| **Broker Sync** | Zerodha and Fyers holdings and mutual funds, synced automatically |
 | **Loans & EMI** | EMI and outstanding balance from the amortisation schedule, progress, next due date, interest left to pay, a full schedule with chart, and a what-if EMI calculator |
 | **Goals** | Target, date, progress (savings plus any linked assets), and the monthly saving needed at your expected return |
+| **Cash flow** | Interest and payouts from deposits, month by month on a calendar |
+| **Budget** | Monthly limits per category, spending against them, and statement import (CSV, Excel, PDF) with automatic categories |
+| **Bills** | Recurring and one-off bills, EMIs and contributions, with reminders, auto-debit tracking and an overdue badge |
+| **Insights** | Household health checks and stock health against the Nifty 50 / S&P 500 |
+| **AI Advisor** | Questions answered from your own numbers by a local model, plus a loan affordability check |
 | **Settings** | FX rates (manual or live), auto-lock, password change, encrypted backup, CSV export |
 
 **Switches in the top bar**
 - **Currency (AED / INR / USD):** shows everything in that currency. Tables still show each item's own currency too.
 - **Family / member:** shows the whole family or one person on every page. A *Joint* item is split equally between members.
+- **Light / Dark:** pick the theme you like.
 
 ## Automatic valuation
 
@@ -118,6 +224,7 @@ backend/ai.py        local Ollama client (loopback only)
 backend/brokers.py   Zerodha Kite Connect + Fyers API v3 login and holdings sync
 backend/vault.py     encryption (AES-256-GCM + scrypt), atomic saves, backups
 backend/finance.py   currency conversion, loan amortisation, goal maths, summaries
+backend/statements.py bank / card statement import (CSV, Excel, PDF) and categories
 static/              dashboard UI (vanilla JS + bundled Chart.js)
 ```
 
