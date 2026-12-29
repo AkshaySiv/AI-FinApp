@@ -114,8 +114,8 @@ function renderSetup() {
   authCard(`<h1>Create your family vault</h1>
     <p>Set a master password. There is no recovery — if you forget it, the data cannot be decrypted.</p>
     <form id="setup-form">
-      <div class="field"><label>Your name</label><input class="ctl" name="m1" value="Akshay" required></div>
-      <div class="field"><label>Spouse's name</label><input class="ctl" name="m2" placeholder="e.g. Priya"></div>
+      <div class="field"><label>Your name</label><input class="ctl" name="m1" placeholder="e.g. Alex" required autocomplete="given-name"></div>
+      <div class="field"><label>Another family member (optional)</label><input class="ctl" name="m2" placeholder="e.g. Sam. You can add more later"></div>
       <div class="field"><label>Default currency</label><select class="ctl" name="base"><option>AED</option><option>INR</option><option>USD</option></select></div>
       <div class="field"><label>Master password (min 10 chars)</label><input class="ctl" type="password" name="pw" minlength="10" required autocomplete="new-password"></div>
       <div class="field"><label>Confirm password</label><input class="ctl" type="password" name="pw2" required autocomplete="new-password"></div>
@@ -760,7 +760,7 @@ function openConnForm(conn = null) {
   const b0 = conn?.broker || "zerodha";
   openModal(conn ? `Edit ${BROKER[b0].name} connection` : "Connect a broker", `<form id="conn-form" class="form-grid">
     <div class="field"><label>Broker</label><select class="ctl" name="broker" ${conn ? "disabled" : ""}><option value="zerodha" ${b0 === "zerodha" ? "selected" : ""}>Zerodha (Kite)</option><option value="fyers" ${b0 === "fyers" ? "selected" : ""}>Fyers</option></select></div>
-    <div class="field"><label>Label</label><input class="ctl" name="label" value="${esc(conn?.label || "")}" placeholder="e.g. Akshay, Priya"></div>
+    <div class="field"><label>Label</label><input class="ctl" name="label" value="${esc(conn?.label || "")}" placeholder="e.g. Alex, Sam"></div>
     <div class="field"><label>Whose account?</label><select class="ctl" name="owner">${ownerOpts().map(([v, l]) => `<option value="${v}" ${(conn?.owner || defOwner()) === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
     <div class="field"><label>Auto-sync</label><select class="ctl" name="auto_sync"><option value="1">On</option><option value="0" ${conn?.auto_sync === "0" ? "selected" : ""}>Off (manual only)</option></select></div>
     <div class="field"><label id="k-label">${BROKER[b0].key}</label><input class="ctl" name="api_key" value="${esc(conn?.api_key_full || "")}" required autocomplete="off"></div>
@@ -907,7 +907,7 @@ const FORMS = {
     ];
   },
   loans: () => [
-    ["name", "Name", "text", { req: true, ph: "e.g. Kochi flat home loan", full: true }],
+    ["name", "Name", "text", { req: true, ph: "e.g. Home loan, Car loan", full: true }],
     ["loan_type", "Type", "select", { opts: Object.entries(state.meta.loan_types), hint: "Credit card: principal 0, enter the due amount as Actual outstanding" }],
     ["lender", "Lender", "text"],
     ["owner", "Borrower", "select", { opts: ownerOpts(), def: defOwner() }],
@@ -926,7 +926,7 @@ const FORMS = {
     ["notes", "Notes", "textarea", { full: true }],
   ],
   goals: () => [
-    ["name", "Goal", "text", { req: true, ph: "e.g. Kids' education, House in Kerala", full: true }],
+    ["name", "Goal", "text", { req: true, ph: "e.g. Kids' education, New home", full: true }],
     ["owner", "For", "select", { opts: ownerOpts(), def: "joint" }],
     ["currency", "Currency", "select", { opts: curOpts(), def: state.cur }],
     ["target", "Target amount", "number", { req: true }],

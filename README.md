@@ -38,7 +38,7 @@ Total net worth with its trend over time, allocation by asset class, liabilities
 <p align="center"><img src="docs/screenshots/dashboard-light.png" alt="Dashboard in light mode" width="85%"></p>
 
 ### 👨‍👩‍👧 Built for families, not just individuals
-Every asset, stock, loan and goal has an owner: you, your spouse or *joint*. Joint items are split fairly, and each member gets their own net worth and dashboard.
+Every asset, stock, loan and goal has an owner: any family member, or *joint*. Joint items are split fairly, and each member gets their own net worth and dashboard.
 
 ![Family view](docs/screenshots/family.png)
 
@@ -179,7 +179,7 @@ Open **Broker Sync** in the sidebar. Stocks go to **Indian Stocks** and mutual f
 - **Mutual fund prices:** each fund is matched to its AMFI scheme code, so its NAV keeps updating daily even after the broker session ends.
 - **Sold holdings:** removed from the app on the next sync.
 - **Duplicates:** stocks you added by hand earlier aren't touched. Delete any that now duplicate a synced holding; they are flagged ⚠.
-- **Family accounts:** add one connection per account, e.g. your wife's Zerodha, and set *Whose account?*. Each needs its own developer app, created while logged in as that person.
+- **Family accounts:** add one connection per account, e.g. another family member's Zerodha, and set *Whose account?*. Each needs its own developer app, created while logged in as that person.
 - **Your keys:** the API secret, access tokens and PIN are stored only inside the encrypted vault. They are never sent to the browser or anywhere except the broker's own servers.
 - **Port:** if you run the app on a different port, use that port in the redirect URLs too.
 
